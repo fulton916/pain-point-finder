@@ -113,6 +113,7 @@ def percentile_ranks(scores: list[float]) -> list[float]:
 class Group:
     members: list[dict] = field(default_factory=list)
     norm_title: str = ""
+    sources: set[str] = field(default_factory=set)
 
 
 def drop_by_title(records: list[dict], patterns: list[re.Pattern], merge_log: list[dict]) -> list[dict]:
@@ -167,36 +168,34 @@ def dedupe(records: list[dict], scoring: dict, merge_log: list[dict]) -> list[Gr
     by_title: dict[str, list[Group]] = defaultdict(list)
     for g in groups:
         g.norm_title = normalize_title(g.members[0]["title"])
-        sources = _sources(g)
-        target = next((t for t in by_title[g.norm_title] if not sources & _sources(t)), None)
+        g.sources = {m["source"] for m in g.members}
+        target = next((t for t in by_title.get(g.norm_title, ()) if g.sources.isdisjoint(t.sources)), None)
         reason, sim = "title_exact", 1.0
         if target is None and len(g.norm_title) >= min_len:
-            others = [t for t in kept if not sources & _sources(t)]
-            target, sim = _most_similar(g.norm_title, others, threshold, min_len)
+            target, sim = _most_similar(g.norm_title, g.sources, kept, threshold, min_len)
             reason = "title_similar"
         if target is not None:
             for m in g.members:
                 _log_merge(merge_log, target.members[0], m, reason, sim)
             target.members.extend(g.members)
+            target.sources |= g.sources
         else:
             kept.append(g)
             by_title[g.norm_title].append(g)
     return kept
 
 
-def _sources(g: Group) -> set[str]:
-    return {m["source"] for m in g.members}
-
-
 _DIGITS = re.compile(r"\d+")
 
 
-def _most_similar(title: str, groups: list[Group], threshold: float, min_len: int) -> tuple[Group | None, float]:
+def _most_similar(title: str, sources: set[str], groups: list[Group], threshold: float,
+                  min_len: int) -> tuple[Group | None, float]:
+    """Best title match among groups that share no source with `sources` (issue #44)."""
     best, best_ratio = None, 0.0
     title_numbers = _DIGITS.findall(title)
     for g in groups:
         other = g.norm_title
-        if len(other) < min_len:
+        if len(other) < min_len or not sources.isdisjoint(g.sources):
             continue
         # "every 15 minutes" and "every 30 minutes" are different problems: numbers must match.
         if _DIGITS.findall(other) != title_numbers:
