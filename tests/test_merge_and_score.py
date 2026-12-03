@@ -111,6 +111,67 @@ class DedupeTests(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual(log, [])
 
+    def test_same_source_same_title_different_repos_do_not_merge(self):
+        # Issue #44: 25 "Dark mode" discussions from 25 repos collapsed into one row.
+        a = rec("github_discussions", "https://github.com/a/one/discussions/1", "Dark mode", 10)
+        b = rec("github_discussions", "https://github.com/b/two/discussions/7", "Dark mode", 4)
+        rows, log = ms.rank([a, b], SCORING, AS_OF)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(log, [])
+
+    def test_same_source_near_duplicate_long_titles_do_not_merge(self):
+        t = "Allow scheduled flows to run every fifteen minutes instead of daily"
+        a = rec("github", "https://github.com/a/one/issues/1", t, 10)
+        b = rec("github", "https://github.com/b/two/issues/2", t + ".", 4)
+        rows, log = ms.rank([a, b], SCORING, AS_OF)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(log, [])
+
+    def test_generic_title_does_not_join_another_source(self):
+        # "Dark mode" twice in gd makes it a generic title: the hn row joins neither gd row.
+        a = rec("github_discussions", "https://github.com/a/one/discussions/1", "Dark mode", 10)
+        b = rec("github_discussions", "https://github.com/b/two/discussions/7", "Dark mode", 4)
+        c = rec("hackernews", "https://news.ycombinator.com/item?id=5", "Dark mode", 60)
+        rows, log = ms.rank([a, b, c], SCORING, AS_OF)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(log, [])
+
+    def test_25_gh_and_25_gd_dark_mode_rows_make_no_pairs(self):
+        # Issue #44 review: 25 issues and 25 discussions titled "Dark mode" from different repos
+        # must not pair off into 25 two-source rows, each Strong by coincidence.
+        recs = [rec("github", f"https://github.com/r{i}/app/issues/1", "Dark mode", 1) for i in range(25)]
+        recs += [rec("github_discussions", f"https://github.com/d{i}/app/discussions/1", "Dark mode", 1) for i in range(25)]
+        for mode in ("sweep", "search"):
+            with self.subTest(mode=mode):
+                rows, log = ms.rank(recs, SCORING, AS_OF, mode=mode)
+                self.assertEqual(len(rows), 50)
+                self.assertEqual(log, [])
+                self.assertTrue(all(r["source_count"] == 1 for r in rows))
+        rows, _ = ms.rank(recs, SCORING, AS_OF, mode="search")
+        self.assertFalse(any(r["evidence_label"] == "Strong" for r in rows))
+
+    def test_unique_title_in_two_sources_still_merges(self):
+        # The title appears once in each source, so it is the same item seen twice: merge, Strong.
+        a = rec("github", "https://github.com/o/r/issues/1", "Dark mode", 1)
+        b = rec("github_discussions", "https://github.com/o/r/discussions/2", "Dark mode", 1)
+        noise = [rec("github", f"https://github.com/o/r/issues/{i}", f"Other issue {i}", 1) for i in range(3, 6)]
+        for mode in ("sweep", "search"):
+            with self.subTest(mode=mode):
+                rows, log = ms.rank([a, b] + noise, SCORING, AS_OF, mode=mode)
+                self.assertEqual(len(rows), 4)
+                self.assertEqual(len(log), 1)
+                self.assertEqual(log[0]["reason"], "title_exact")
+                merged = next(r for r in rows if r["source_count"] == 2)
+                self.assertEqual(merged["sources"], "github;github_discussions")
+                self.assertEqual(merged["evidence_label"], "Strong")
+
+    def test_same_source_exact_url_duplicates_still_merge(self):
+        a = rec("github", "https://github.com/o/r/issues/1", "Dark mode", 10)
+        b = rec("github", "https://github.com/o/r/issues/1#top", "Dark mode", 10)
+        rows, log = ms.rank([a, b], SCORING, AS_OF)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(log[0]["reason"], "url_exact")
+
     def test_every_row_merged_appears_in_log(self):
         base = gh_spread(5)
         dup = [rec("hackernews", f"https://news.ycombinator.com/item?id={i}", r["title"], 60) for i, r in enumerate(base)]
