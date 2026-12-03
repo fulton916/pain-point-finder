@@ -111,6 +111,42 @@ class DedupeTests(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         self.assertEqual(log, [])
 
+    def test_same_source_same_title_different_repos_do_not_merge(self):
+        # Issue #44: 25 "Dark mode" discussions from 25 repos collapsed into one row.
+        a = rec("github_discussions", "https://github.com/a/one/discussions/1", "Dark mode", 10)
+        b = rec("github_discussions", "https://github.com/b/two/discussions/7", "Dark mode", 4)
+        rows, log = ms.rank([a, b], SCORING, AS_OF)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(log, [])
+
+    def test_same_source_near_duplicate_long_titles_do_not_merge(self):
+        t = "Allow scheduled flows to run every fifteen minutes instead of daily"
+        a = rec("github", "https://github.com/a/one/issues/1", t, 10)
+        b = rec("github", "https://github.com/b/two/issues/2", t + ".", 4)
+        rows, log = ms.rank([a, b], SCORING, AS_OF)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(log, [])
+
+    def test_cross_source_title_match_joins_one_same_source_row(self):
+        # Two gd "Dark mode" rows and one hn "Dark mode": hn joins the stronger gd row,
+        # the other gd row stays on its own.
+        a = rec("github_discussions", "https://github.com/a/one/discussions/1", "Dark mode", 10)
+        b = rec("github_discussions", "https://github.com/b/two/discussions/7", "Dark mode", 4)
+        c = rec("hackernews", "https://news.ycombinator.com/item?id=5", "Dark mode", 60)
+        rows, log = ms.rank([a, b, c], SCORING, AS_OF)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(len(log), 1)
+        self.assertEqual(log[0]["reason"], "title_exact")
+        self.assertEqual({log[0]["kept_source"], log[0]["merged_source"]}, {"github_discussions", "hackernews"})
+        self.assertEqual(sorted(r["source_count"] for r in rows), [1, 2])
+
+    def test_same_source_exact_url_duplicates_still_merge(self):
+        a = rec("github", "https://github.com/o/r/issues/1", "Dark mode", 10)
+        b = rec("github", "https://github.com/o/r/issues/1#top", "Dark mode", 10)
+        rows, log = ms.rank([a, b], SCORING, AS_OF)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(log[0]["reason"], "url_exact")
+
     def test_every_row_merged_appears_in_log(self):
         base = gh_spread(5)
         dup = [rec("hackernews", f"https://news.ycombinator.com/item?id={i}", r["title"], 60) for i, r in enumerate(base)]

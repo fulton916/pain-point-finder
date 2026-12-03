@@ -130,7 +130,7 @@ The order is the tool's ranking: score within this result set, then recency, com
 | `requests_sent` | Network requests this run made. `0` means everything came from the cache. |
 | `per_source` | One entry per source: `{"records": N, "from_cache": true/false}`, plus `"error": "<reason>"` when that source failed. |
 | `records`, `rows`, `shown` | Records fetched, rows after dedupe, rows printed. |
-| `merges` | Rows merged as duplicates (same URL, or the same title). |
+| `merges` | Rows merged as duplicates (same URL, or the same title in two different sources; two rows from one source with different URLs are never merged). |
 | `dropped` | Rows removed as noise by `scoring.drop_title_patterns`. |
 | `store_totals` | How many records the local store holds per source, in total. |
 | `note` | Any source note first (which site Stack Exchange searched and why; which subreddits Reddit searched and why; a skipped subreddit; how many videos YouTube read and the quota spent, or that it was skipped for a missing key; which apps the App Store source read and why), then the ranking and labeling rules in one paragraph. Repeat it to the user when they ask how the order was decided. |

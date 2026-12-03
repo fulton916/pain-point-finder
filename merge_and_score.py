@@ -139,7 +139,11 @@ def drop_by_title(records: list[dict], patterns: list[re.Pattern], merge_log: li
 
 
 def dedupe(records: list[dict], scoring: dict, merge_log: list[dict]) -> list[Group]:
-    """Exact URL match first, then strict title match. Every merge is appended to merge_log."""
+    """Exact URL match first, then strict title match. Every merge is appended to merge_log.
+
+    Title matching only joins groups that share no source: two records from the same source with
+    different URLs are different reports (25 "Dark mode" discussions from 25 repos, issue #44), so
+    both stay. A title match is for the same item seen in two sources."""
     # Pass 1: exact URL.
     by_url: dict[str, Group] = {}
     order: list[str] = []
@@ -160,13 +164,15 @@ def dedupe(records: list[dict], scoring: dict, merge_log: list[dict]) -> list[Gr
     min_len = int(scoring["title_min_length"])
 
     kept: list[Group] = []
-    by_title: dict[str, Group] = {}
+    by_title: dict[str, list[Group]] = defaultdict(list)
     for g in groups:
         g.norm_title = normalize_title(g.members[0]["title"])
-        target = by_title.get(g.norm_title)
+        sources = _sources(g)
+        target = next((t for t in by_title[g.norm_title] if not sources & _sources(t)), None)
         reason, sim = "title_exact", 1.0
         if target is None and len(g.norm_title) >= min_len:
-            target, sim = _most_similar(g.norm_title, kept, threshold, min_len)
+            others = [t for t in kept if not sources & _sources(t)]
+            target, sim = _most_similar(g.norm_title, others, threshold, min_len)
             reason = "title_similar"
         if target is not None:
             for m in g.members:
@@ -174,8 +180,12 @@ def dedupe(records: list[dict], scoring: dict, merge_log: list[dict]) -> list[Gr
             target.members.extend(g.members)
         else:
             kept.append(g)
-            by_title[g.norm_title] = g
+            by_title[g.norm_title].append(g)
     return kept
+
+
+def _sources(g: Group) -> set[str]:
+    return {m["source"] for m in g.members}
 
 
 _DIGITS = re.compile(r"\d+")
