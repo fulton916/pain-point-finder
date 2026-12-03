@@ -121,8 +121,10 @@ def search_scope(cfg: dict, since_text: str, repos: list[str] | None, title_only
     subs = "auto" if subreddits is None else ",".join(subreddits)
     # The same for --apps: without it the App Store source looks the apps up from the question.
     app_ids = "auto" if apps is None else ",".join(apps)
+    # se_match names how Stack Exchange matches the words (issue #43: every word in the title, any
+    # order). Changing it retires answers cached under the old exact-phrase rule.
     return (f"since={since_text}|repos={','.join(repos)}|title_only={title_only}|site={site}|subreddits={subs}"
-            f"|apps={app_ids}")
+            f"|apps={app_ids}|se_match=terms")
 
 
 # Exceptions a source may raise for a reason of its own (an API refusal, a bad option, a missing file).

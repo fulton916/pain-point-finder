@@ -174,8 +174,9 @@ class StackExchangeTests(unittest.TestCase):
     def test_build_params_title_sort_by_votes_and_since(self):
         since = datetime(2024, 11, 25, tzinfo=timezone.utc)
         p = collect_se.build_params(SE_CFG, "flow  fault email", since, 2, "salesforce", 3)
-        self.assertEqual(p["title"], "flow fault email")
-        self.assertNotIn("q", p)
+        # Every word in the title, any order (#43): `title:` terms in q, never the phrase-only `title`.
+        self.assertEqual(p["q"], "title:flow title:fault title:email")
+        self.assertNotIn("title", p)
         self.assertEqual((p["site"], p["sort"], p["order"], p["min"], p["page"]), ("salesforce", "votes", "desc", 3, 2))
         self.assertEqual(p["fromdate"], int(since.timestamp()))
         self.assertEqual(p["filter"], "withbody")
@@ -231,6 +232,54 @@ class StackExchangeTests(unittest.TestCase):
             self.assertEqual(fi.call_args.args[4], "salesforce")
             collect_se.search(object(), SE_CFG, "flow", since, site="stackoverflow")
             self.assertEqual(fi.call_args.args[4], "stackoverflow")
+
+    def test_multi_word_question_sends_one_title_term_per_word(self):
+        # Issue #43: the API's `title` parameter is an exact phrase, so "flow debug" found nothing.
+        since = datetime(2023, 12, 2, tzinfo=timezone.utc)
+        p = collect_se.build_params(SE_CFG, "flow debug", since, 1, "salesforce", 0)
+        self.assertEqual(p["q"], "title:flow title:debug")
+        self.assertNotIn("title", p)
+
+    def test_site_word_is_left_out_of_the_words_to_match(self):
+        since = datetime(2023, 12, 2, tzinfo=timezone.utc)
+        for query, options in (("flow debug", {"site": "salesforce"}), ("Salesforce flow debug", {}),
+                               ("flow salesforce, debug", {"site": "salesforce"})):
+            info = []
+            with mock.patch.object(collect_se, "fetch_items", return_value=[SE_ITEM]) as fi:
+                collect_se.search(object(), SE_CFG, query, since, info=info, **options)
+            self.assertEqual((fi.call_args.args[2], fi.call_args.args[4]), ("flow debug", "salesforce"), query)
+            self.assertIn("salesforce.stackexchange.com", info[0])
+            self.assertEqual("Left" in info[0], query != "flow debug", info[0])
+
+    def test_filter_words(self):
+        self.assertEqual(collect_se.filter_words("salesforce flow debug", "salesforce"), (["flow", "debug"], ["salesforce"]))
+        self.assertEqual(collect_se.filter_words("bread mold", "cooking"), (["bread", "mold"], []))
+        self.assertEqual(collect_se.filter_words("cooking oil smoke", "meta.cooking"), (["oil", "smoke"], ["cooking"]))
+        # The site word alone stays: there would be nothing left to match.
+        self.assertEqual(collect_se.filter_words("salesforce", "salesforce"), (["salesforce"], []))
+        self.assertEqual(collect_se.filter_words("salesforcecom", "salesforce"), (["salesforcecom"], []))
+
+    def test_punctuation_and_search_syntax_are_trimmed_from_title_terms(self):
+        p = collect_se.build_params(SE_CFG, 'flow, debug? "bulk api" -apex [lwc] c# node.js', None, 1, "salesforce", 0)
+        self.assertEqual(p["q"], "title:flow title:debug title:bulk title:api title:apex title:lwc title:c# title:node.js")
+        self.assertNotIn("q", collect_se.build_params(SE_CFG, ' , ? -- ', None, 1, "salesforce", 0))
+        # Free-text mode passes the words as they are.
+        self.assertEqual(collect_se.build_params(SE_CFG, "flow,  debug", None, 1, "s", 0, search_in="q")["q"], "flow, debug")
+
+    def test_free_text_mode_keeps_the_site_word(self):
+        cfg = {"stackexchange": dict(SE_CFG["stackexchange"], search_in="q")}
+        info = []
+        with mock.patch.object(collect_se, "fetch_items", return_value=[SE_ITEM]) as fi:
+            collect_se.search(object(), cfg, "salesforce flow", datetime(2024, 1, 1, tzinfo=timezone.utc), info=info)
+        self.assertEqual(fi.call_args.args[2], "salesforce flow")
+        self.assertNotIn("Left", info[0])
+
+    def test_site_name(self):
+        for site, name in (("salesforce", "salesforce"), ("meta.cooking", "cooking"),
+                           ("cooking.stackexchange.com", "cooking"), ("meta.cooking.stackexchange.com", "cooking"),
+                           ("es.stackoverflow", "stackoverflow"), ("mathoverflow.net", "mathoverflow"),
+                           ("superuser.com", "superuser"), ("", "")):
+            self.assertEqual(collect_se.site_name(site), name, site)
 
 
 RD_POST = {

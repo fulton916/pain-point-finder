@@ -257,6 +257,8 @@ class PpfHeaderTest(unittest.TestCase):
     def test_cache_scope_says_auto_without_site(self):
         self.assertIn("|site=auto|", ppf.search_scope(self.cfg, "24m", None, None))
         self.assertIn("|site=cooking|", ppf.search_scope(self.cfg, "24m", None, None, site="cooking"))
+        # Issue #43: answers cached under the old exact-phrase rule are not served.
+        self.assertTrue(ppf.search_scope(self.cfg, "24m", None, None).endswith("|se_match=terms"))
 
     def test_command_line_json_carries_the_note(self):
         self.cfg["paths"]["store"] = ":memory:"
