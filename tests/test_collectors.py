@@ -259,8 +259,24 @@ class StackExchangeTests(unittest.TestCase):
         self.assertEqual(collect_se.filter_words("salesforce", "salesforce"), (["salesforce"], []))
         self.assertEqual(collect_se.filter_words("salesforcecom", "salesforce"), (["salesforcecom"], []))
 
+    def test_punctuation_and_search_syntax_are_trimmed_from_title_terms(self):
+        p = collect_se.build_params(SE_CFG, 'flow, debug? "bulk api" -apex [lwc] c# node.js', None, 1, "salesforce", 0)
+        self.assertEqual(p["q"], "title:flow title:debug title:bulk title:api title:apex title:lwc title:c# title:node.js")
+        self.assertNotIn("q", collect_se.build_params(SE_CFG, ' , ? -- ', None, 1, "salesforce", 0))
+        # Free-text mode passes the words as they are.
+        self.assertEqual(collect_se.build_params(SE_CFG, "flow,  debug", None, 1, "s", 0, search_in="q")["q"], "flow, debug")
+
+    def test_free_text_mode_keeps_the_site_word(self):
+        cfg = {"stackexchange": dict(SE_CFG["stackexchange"], search_in="q")}
+        info = []
+        with mock.patch.object(collect_se, "fetch_items", return_value=[SE_ITEM]) as fi:
+            collect_se.search(object(), cfg, "salesforce flow", datetime(2024, 1, 1, tzinfo=timezone.utc), info=info)
+        self.assertEqual(fi.call_args.args[2], "salesforce flow")
+        self.assertNotIn("Left", info[0])
+
     def test_site_name(self):
         for site, name in (("salesforce", "salesforce"), ("meta.cooking", "cooking"),
+                           ("cooking.stackexchange.com", "cooking"), ("meta.cooking.stackexchange.com", "cooking"),
                            ("es.stackoverflow", "stackoverflow"), ("mathoverflow.net", "mathoverflow"),
                            ("superuser.com", "superuser"), ("", "")):
             self.assertEqual(collect_se.site_name(site), name, site)

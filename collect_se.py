@@ -135,22 +135,36 @@ def choose_site(cfg: dict, query: str, override: str | None = None) -> tuple[str
 
 def site_name(site: str) -> str:
     """The word a question would use for the site: salesforce -> salesforce, meta.cooking -> cooking,
-    es.stackoverflow -> stackoverflow, mathoverflow.net -> mathoverflow."""
+    es.stackoverflow -> stackoverflow, mathoverflow.net -> mathoverflow, cooking.stackexchange.com -> cooking."""
     parts = [p for p in site.lower().strip().split(".") if p]
-    while len(parts) > 1 and parts[-1] in ("com", "net"):
+    while len(parts) > 1 and parts[-1] in ("com", "net", "stackexchange"):
         parts.pop()
     return parts[-1] if parts else ""
 
 
+# Characters trimmed from both ends of a word before it becomes a `title:` term: punctuation a
+# question carries ("flow, debug?") and characters the API reads as syntax (quotes, brackets for tags,
+# `*`). A leading `-` would exclude the word, so it is trimmed too. Inner characters stay (c#, node.js).
+TRIM = " 	,;:!?.\"'`()[]{}<>*-"
+
+
+def clean_words(query: str) -> list[str]:
+    """The question's words, trimmed of edge punctuation, empty ones dropped: 'flow, debug?' -> flow debug."""
+    return [t for t in (w.strip(TRIM) for w in query.split()) if t]
+
+
 def filter_words(query: str, site: str) -> tuple[list[str], list[str]]:
-    """(words that must appear, words left out): the question's words minus any word naming the site
-    ("Salesforce," counts). Nothing is left out when that would leave no words at all."""
-    words = query.split()
+    """(words that must appear, words left out): the question's cleaned words minus any word naming the
+    site ("Salesforce," counts). Nothing is left out when that would leave no words at all."""
+    words = clean_words(query)
     name = site_name(site)
-    kept = [w for w in words if words_of(w) != [name]] if name else words
+    kept: list[str] = []
+    left_out: list[str] = []
+    for w in words:
+        (left_out if name and words_of(w) == [name] else kept).append(w)
     if not kept:
         return words, []
-    return kept, [w for w in words if w not in kept]
+    return kept, left_out
 
 
 def key_param() -> dict[str, str]:
@@ -182,9 +196,11 @@ def build_params(cfg: dict, query: str, since: datetime | None, page: int, site:
         "page": page,
         "filter": FILTER,
     }
-    words = query.split()
-    if words:
-        params["q"] = " ".join(words) if search_in == "q" else " ".join(f"title:{w}" for w in words)
+    if search_in == "q":
+        if query.split():
+            params["q"] = " ".join(query.split())
+    elif clean_words(query):
+        params["q"] = " ".join(f"title:{w}" for w in clean_words(query))
     if tagged:
         params["tagged"] = tagged
     if since is not None:
@@ -303,7 +319,9 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
     meta.note)."""
     se = cfg["stackexchange"]
     site, why = choose_site(cfg, query, options.get("site"))
-    words, left_out = filter_words(query, site)
+    search_in = se.get("search_in", "title")
+    # The site word is skipped for title matching only: in free-text mode a body may well say it.
+    words, left_out = filter_words(query, site) if search_in != "q" else (query.split(), [])
     if left_out:
         why += (f" Left {' '.join(repr(w) for w in left_out)} out of the words to match: it names the site, "
                 f"and titles there rarely repeat it.")
@@ -312,7 +330,7 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
         options["info"].append(why)
     min_score = int(se.get("search_min_score", 0))
     items = fetch_items(session, cfg, " ".join(words), since, site, min_score, int(se.get("search_max_pages", 2)),
-                        se.get("search_in", "title"))
+                        search_in)
     records = items_to_records(items, now_iso(), se["body_max_chars"])
     log.info("stackexchange %r: %d records (site=%s, score>=%d, since %s)", query, len(records), site, min_score, since.date())
     return records
