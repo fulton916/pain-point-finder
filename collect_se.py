@@ -34,6 +34,16 @@ Which site a search asks (search mode only; sweep mode and --check-key always us
   The sentence saying which step chose it goes to the caller's `info` list, so ppf.py prints it in the
   header and meta.note and a wrong guess is obvious. The same shape as collect_reddit.choose_subreddits.
 
+Which words must match (search mode, issue #43):
+  * Every word of the question must appear in the title, in any order: the request sends
+    `q=title:flow title:debug`. The API's own `title` parameter matches the words as ONE phrase in that
+    order ("flow debug" found 0 questions where `title:` terms found 8, checked 2026-12-03), so it is
+    not used for search mode.
+  * A word that names the site being searched ("salesforce" on salesforce.stackexchange.com, "cooking"
+    on cooking.stackexchange.com) is left out of the filter, because titles there rarely repeat it; the
+    info sentence says so. Other site-map words ("flow", "bread", "apex") stay: they describe the
+    problem. When the site word is the only word, it stays (there would be nothing left to match).
+
 Docs: https://api.stackexchange.com/docs/advanced-search
 """
 
@@ -123,6 +133,26 @@ def choose_site(cfg: dict, query: str, override: str | None = None) -> tuple[str
                   f"matched). Pass --site to choose yourself.")
 
 
+def site_name(site: str) -> str:
+    """The word a question would use for the site: salesforce -> salesforce, meta.cooking -> cooking,
+    es.stackoverflow -> stackoverflow, mathoverflow.net -> mathoverflow."""
+    parts = [p for p in site.lower().strip().split(".") if p]
+    while len(parts) > 1 and parts[-1] in ("com", "net"):
+        parts.pop()
+    return parts[-1] if parts else ""
+
+
+def filter_words(query: str, site: str) -> tuple[list[str], list[str]]:
+    """(words that must appear, words left out): the question's words minus any word naming the site
+    ("Salesforce," counts). Nothing is left out when that would leave no words at all."""
+    words = query.split()
+    name = site_name(site)
+    kept = [w for w in words if words_of(w) != [name]] if name else words
+    if not kept:
+        return words, []
+    return kept, [w for w in words if w not in kept]
+
+
 def key_param() -> dict[str, str]:
     """The API key as a query parameter, or nothing. Logged never, redacted everywhere."""
     global _WARNED_NO_KEY
@@ -139,8 +169,9 @@ def key_param() -> dict[str, str]:
 def build_params(cfg: dict, query: str, since: datetime | None, page: int, site: str, min_score: int,
                  search_in: str = "title", tagged: str = "") -> dict:
     """Parameters for one page of /search/advanced, sorted by votes, best first.
-    `search_in` is "title" (the words must appear in the title) or "q" (free text, any field).
-    `fromdate` filters on the question's creation date (the API offers no activity-date filter here)."""
+    `search_in` is "title" (every word must appear in the title, any order: sent as `q=title:w1 title:w2`,
+    because the API's `title` parameter matches the words as one exact phrase) or "q" (free text, any
+    field). `fromdate` filters on the question's creation date (the API offers no activity-date filter here)."""
     se = cfg["stackexchange"]
     params: dict = {
         "site": site,
@@ -151,9 +182,9 @@ def build_params(cfg: dict, query: str, since: datetime | None, page: int, site:
         "page": page,
         "filter": FILTER,
     }
-    words = " ".join(query.split())
+    words = query.split()
     if words:
-        params["q" if search_in == "q" else "title"] = words
+        params["q"] = " ".join(words) if search_in == "q" else " ".join(f"title:{w}" for w in words)
     if tagged:
         params["tagged"] = tagged
     if since is not None:
@@ -272,11 +303,15 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
     meta.note)."""
     se = cfg["stackexchange"]
     site, why = choose_site(cfg, query, options.get("site"))
+    words, left_out = filter_words(query, site)
+    if left_out:
+        why += (f" Left {' '.join(repr(w) for w in left_out)} out of the words to match: it names the site, "
+                f"and titles there rarely repeat it.")
     log.info("%s", why)
     if options.get("info") is not None:
         options["info"].append(why)
     min_score = int(se.get("search_min_score", 0))
-    items = fetch_items(session, cfg, query, since, site, min_score, int(se.get("search_max_pages", 2)),
+    items = fetch_items(session, cfg, " ".join(words), since, site, min_score, int(se.get("search_max_pages", 2)),
                         se.get("search_in", "title"))
     records = items_to_records(items, now_iso(), se["body_max_chars"])
     log.info("stackexchange %r: %d records (site=%s, score>=%d, since %s)", query, len(records), site, min_score, since.date())
