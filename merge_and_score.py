@@ -114,6 +114,7 @@ class Group:
     members: list[dict] = field(default_factory=list)
     norm_title: str = ""
     sources: set[str] = field(default_factory=set)
+    unique_title: bool = True  # its title appears once in each of its sources (issue #44)
 
 
 def drop_by_title(records: list[dict], patterns: list[re.Pattern], merge_log: list[dict]) -> list[dict]:
@@ -142,9 +143,12 @@ def drop_by_title(records: list[dict], patterns: list[re.Pattern], merge_log: li
 def dedupe(records: list[dict], scoring: dict, merge_log: list[dict]) -> list[Group]:
     """Exact URL match first, then strict title match. Every merge is appended to merge_log.
 
-    Title matching only joins groups that share no source: two records from the same source with
-    different URLs are different reports (25 "Dark mode" discussions from 25 repos, issue #44), so
-    both stay. A title match is for the same item seen in two sources."""
+    Title matching (issue #44) is for the same item seen in two sources, so it has two limits:
+    - it only joins groups that share no source: two records from the same source with different
+      URLs are different reports (25 "Dark mode" discussions from 25 repos), and both stay;
+    - it only uses a title that appears once in each of the group's sources. When a source has 2+
+      rows with one title, the title is generic ("Dark mode") and a match in another source is a
+      coincidence, so none of those rows merge by title and none earn the cross-source bonus."""
     # Pass 1: exact URL.
     by_url: dict[str, Group] = {}
     order: list[str] = []
@@ -164,11 +168,20 @@ def dedupe(records: list[dict], scoring: dict, merge_log: list[dict]) -> list[Gr
     threshold = float(scoring["title_similarity_threshold"])
     min_len = int(scoring["title_min_length"])
 
-    kept: list[Group] = []
-    by_title: dict[str, list[Group]] = defaultdict(list)
+    title_counts: Counter = Counter()
     for g in groups:
         g.norm_title = normalize_title(g.members[0]["title"])
         g.sources = {m["source"] for m in g.members}
+        title_counts.update((g.norm_title, s) for s in g.sources)
+    for g in groups:
+        g.unique_title = all(title_counts[(g.norm_title, s)] == 1 for s in g.sources)
+
+    kept: list[Group] = []
+    by_title: dict[str, list[Group]] = defaultdict(list)
+    for g in groups:
+        if not g.unique_title:
+            kept.append(g)  # never a title match either way; by_title holds only candidates
+            continue
         target = next((t for t in by_title.get(g.norm_title, ()) if g.sources.isdisjoint(t.sources)), None)
         reason, sim = "title_exact", 1.0
         if target is None and len(g.norm_title) >= min_len:
@@ -190,12 +203,12 @@ _DIGITS = re.compile(r"\d+")
 
 def _most_similar(title: str, sources: set[str], groups: list[Group], threshold: float,
                   min_len: int) -> tuple[Group | None, float]:
-    """Best title match among groups that share no source with `sources` (issue #44)."""
+    """Best title match among groups with a unique title that share no source with `sources` (issue #44)."""
     best, best_ratio = None, 0.0
     title_numbers = _DIGITS.findall(title)
     for g in groups:
         other = g.norm_title
-        if len(other) < min_len or not sources.isdisjoint(g.sources):
+        if len(other) < min_len or not g.unique_title or not sources.isdisjoint(g.sources):
             continue
         # "every 15 minutes" and "every 30 minutes" are different problems: numbers must match.
         if _DIGITS.findall(other) != title_numbers:

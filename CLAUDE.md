@@ -90,7 +90,7 @@ Note: 1 vote = 10 points on IdeaExchange. Use `votes` as the score. `status` is 
 ## Scoring (merge_and_score.py)
 
 0. **Drop.** Titles matching `scoring.drop_title_patterns` are removed and logged (both modes).
-1. **Dedupe.** Exact URL match first. Then exact normalized title, or 95% similarity on titles of 25+ characters whose numbers match, but only between records from different sources: two records from the same source with different URLs are different reports and both stay (issue #44: 25 "Dark mode" discussions from 25 repos had become one row). Keep the highest score. Record every source it appeared in. Log every merge.
+1. **Dedupe.** Exact URL match first. Then exact normalized title, or 95% similarity on titles of 25+ characters whose numbers match, with two limits (issue #44, Sean's ruling 2026-12-03). (a) Only between records from different sources: two records from the same source with different URLs are different reports and both stay, including cross-posts and an article submitted twice (25 "Dark mode" discussions from 25 repos had become one row). (b) Only for a title that appears once in each source involved: when a source has 2+ rows with one title, the title is generic and a match elsewhere is a coincidence, so none of those rows title-merge or earn the cross-source bonus (25 `gh` and 25 `gd` "Dark mode" rows stay 50 single-source rows, not 25 Strong pairs). Keep the highest score. Record every source it appeared in. Log every merge.
 2. **Normalize.** Convert each score to a percentile rank within its own source. Votes from different sites are not comparable.
 3. **Weight.**
    - Recency: halve the weight every 12 months since last activity.

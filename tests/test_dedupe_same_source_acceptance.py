@@ -111,18 +111,17 @@ class DoneWhenUrlAndCrossSourceStillMergeTests(unittest.TestCase):
         self.assertEqual([m["reason"] for m in log], ["title_similar"])
 
     def test_same_title_in_two_repos_and_one_other_source(self):
-        """Two same-source posts stay apart; the other source's copy joins one of them, not both."""
+        """Two same-source posts stay apart. Their title is generic (2+ rows in one source), so the
+        other source's copy joins neither of them (Sean's ruling on #44, 2026-12-03)."""
         recs = [
             rec("github_discussions", "https://github.com/a/x/discussions/1", "Dark mode", 3),
             rec("github_discussions", "https://github.com/b/y/discussions/2", "Dark mode", 7),
             rec("hackernews", "https://news.ycombinator.com/item?id=3", "Dark mode", 60),
         ]
         rows, log = ms.rank(recs, SCORING, AS_OF)
-        self.assertEqual(len(rows), 2)
-        self.assertEqual(sorted(r["source_count"] for r in rows), [1, 2])
-        self.assertEqual(len(log), 1)
-        self.assertEqual(log[0]["merged_source"] if log[0]["kept_source"] == "github_discussions"
-                         else log[0]["kept_source"], "hackernews")
+        self.assertEqual(len(rows), 3)
+        self.assertEqual([r["source_count"] for r in rows], [1, 1, 1])
+        self.assertEqual(log, [])
 
 
 class DoneWhenUnitTestSameSourceDifferentRepoTests(unittest.TestCase):
