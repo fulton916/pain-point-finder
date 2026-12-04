@@ -181,11 +181,11 @@ Sources: hackernews (0 records, fetched); github (6 records, fetched). Since 202
 The second line of each row is `**Label** · source · score · comments · date · status`:
 
 - **Label**: *Strong*, *Moderate* or *Anecdotal* (see "Evidence labels" below).
-- **source**: `github`, `hackernews`, `stackexchange`, `reddit`, `bluesky`, `youtube`, `appstore` or `ideaexchange`; `github + ideaexchange` means both had it.
-- **score** in the source's own unit: reactions (GitHub), points (Hacker News), votes (Stack Exchange question score, IdeaExchange), upvotes (Reddit, as archived), likes (Bluesky, YouTube comments), helpful votes (App Store reviews). Bluesky's and YouTube's comment counts are printed as `N replies`.
+- **source**: `github`, `github_discussions`, `hackernews`, `stackexchange`, `reddit`, `bluesky`, `youtube`, `appstore` or `ideaexchange`; `github + ideaexchange` means both had it.
+- **score** in the source's own unit: reactions (GitHub), points (Hacker News), votes (Stack Exchange question score, IdeaExchange), upvotes (GitHub Discussions, Reddit as archived), likes (Bluesky, YouTube comments), helpful votes (App Store reviews). Bluesky's and YouTube's comment counts are printed as `N replies`.
 - **comments**: the comment count, printed as `answers` for Stack Exchange, which counts answers there.
-- **date**: latest activity (for YouTube, the comment's last update, which is its post date when it was never edited), or the post date for Hacker News and the review date for the App Store. `no date` if the source gave none.
-- **status**: `open` or `closed` for GitHub, `answered` for a Stack Exchange question the site marks as answered, the IdeaExchange status (its sub-status, such as `Partial` or `Not Planned`, prints on the line under the row), nothing for Hacker News, Reddit, Bluesky, YouTube or the App Store.
+- **date**: latest activity (for YouTube, the comment's last update, which is its post date when it was never edited), or the post date for Hacker News, Reddit and Bluesky, and the review date for the App Store. `no date` if the source gave none.
+- **status**: `open` or `closed` for GitHub, `answered` for a GitHub Discussion with an accepted answer or a Stack Exchange question the site marks as answered, the IdeaExchange status (its sub-status, such as `Partial` or `Not Planned`, prints on the line under the row), nothing for Hacker News, Reddit, Bluesky, YouTube or the App Store.
 
 `--format compact` prints the same header (the source line, the trend lines when `--trend` was given, the note and the attribution lines), then a column line and one line per row:
 
@@ -344,7 +344,7 @@ Steps 0, 1 and 3 are shared with search mode. Only the label rule differs: perce
 python -m unittest -v
 ```
 
-GitHub runs the same suite on every pull request (`.github/workflows/tests.yml`), so a PR shows a green or red "tests" check before it merges. The tests are mocked: they need no `.env` and no network.
+GitHub runs the same suite on every pull request to main and every push to main (`.github/workflows/tests.yml`), so a PR shows a green or red "tests" check before it merges. The tests are mocked: they need no `.env` and no network.
 
 ## File layout
 
