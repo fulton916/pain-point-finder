@@ -10,8 +10,8 @@ search:
   # default list because likes measure a post's spread, not a problem's size), yt (YouTube comments; needs
   # a key and spends a daily quota, so not in the default list), as (App Store customer reviews; not in
   # the default list because one app's reviews describe one product), gd (GitHub Discussions through the
-  # GraphQL API; not in the default list until a live run shows it is useful: upvotes run low and most
-  # projects keep their Discussions off), ie (IdeaExchange CSV, local).
+  # GraphQL API; not in the default list: upvotes run low and most projects keep their Discussions off,
+  # so add it for developer tools and open-source projects), ie (IdeaExchange CSV, local).
   default_sources: [hn, gh, se]
   # How far back: 24m = 24 months, 30d, 8w, 2y, or a YYYY-MM-DD date.
   default_since: 24m
@@ -55,7 +55,7 @@ paths:
 
 hacker_news:
   endpoint: https://hn.algolia.com/api/v1/search
-  # Keep stories with MORE than this many points (points>50, as in the brief).
+  # Sweep mode: keep stories with MORE than this many points.
   more_than_points: 50
   # Only stories (not comments). Ask HN and Show HN posts count as stories.
   tags: story
