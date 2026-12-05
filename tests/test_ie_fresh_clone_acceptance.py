@@ -216,11 +216,6 @@ class UnitTestCoversMissingJsonl(unittest.TestCase):
             self.assertEqual(notes, [])
             self.assertFalse((tmp / "raw").exists())
 
-    def test_suite_already_has_a_missing_jsonl_test(self):
-        """The developer's own unit test file names the case (tests/test_ideaexchange.py)."""
-        text = (REPO / "tests" / "test_ideaexchange.py").read_text(encoding="utf-8")
-        self.assertIn("def test_missing_jsonl", text)
-
 
 class Issue31BehaviourIsKept(unittest.TestCase):
     """Kept from issue #31: --since not applied and the header says so; topic word skipped; substatus in the

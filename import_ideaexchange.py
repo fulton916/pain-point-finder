@@ -71,8 +71,11 @@ def search(session, cfg: dict, query: str, since, **options) -> list[dict]:
         return _skip(options, f"ideaexchange skipped: {rel} not found; make it by hand (see README).")
     try:
         all_records = read_csv(path)
-    except ValueError as e:
+    except ValueError as e:  # a required column is missing
         return _skip(options, f"ideaexchange skipped: {e}")
+    except (OSError, csv.Error) as e:
+        # A hand-edited file: open in Excel (locked on Windows) or damaged. The other sources still answer.
+        return _skip(options, f"ideaexchange skipped: could not read {rel} ({type(e).__name__}: {e}).")
     if options.get("info") is not None:
         options["info"].append(NOT_DATE_FILTERED)
     topic = str(cfg.get("topic") or "").strip().lower()

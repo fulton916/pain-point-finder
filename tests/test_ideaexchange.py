@@ -9,6 +9,7 @@ import csv
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -138,6 +139,15 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(ie.search(None, self.cfg, "reports", SINCE_2024, notes=notes), [])
         self.assertEqual(len(notes), 1)
         self.assertIn("missing columns", notes[0])
+
+    def test_a_csv_that_cannot_be_read_is_a_note_not_a_crash(self):
+        """Excel locks an open file on Windows; a search must still answer from the other sources."""
+        notes: list[str] = []
+        with mock.patch("builtins.open", side_effect=PermissionError(13, "Permission denied")):
+            self.assertEqual(ie.search(None, self.cfg, "reports", SINCE_2024, notes=notes), [])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("could not read", notes[0])
+        self.assertIn("PermissionError", notes[0])
 
     def test_import_csv_still_stops_on_a_missing_column(self):
         with open(self.csv_path, "w", encoding="utf-8", newline="") as f:
