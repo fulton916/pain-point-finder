@@ -204,7 +204,7 @@ class BadKeyTests(DoctorBase):
             self.assertIn(" | OK | ", lines[short], short)
         self.assertIn("9 OK, 1 FAIL", text)
 
-    def test_bad_github_token_fails_both_github_sources(self):
+    def test_bad_github_token_fails_all_github_sources(self):
         bad = {"api.github.com/rate_limit": lambda p: response(401, {"message": "Bad credentials"})}
         rc, text, _ = self.run_doctor(["--sources", "gh,gd,gr"], routes=bad)
         lines = self.lines(text)

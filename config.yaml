@@ -489,8 +489,9 @@ scoring:
     default: 1.0
     closed: 0.5        # GitHub issue closed (fixed or declined)
     Delivered: 0.25    # IdeaExchange idea shipped
-    Archived: 0.25     # IdeaExchange idea the site retired; also a GitHub repository its owners archived (gr, issue #62) (its sub-status reads Never): nobody is building it,
-                       # so it sinks like a delivered one (issue #31)
+    Archived: 0.25     # IdeaExchange idea the site retired (its sub-status reads Never): nobody is building it,
+                       # so it sinks like a delivered one (issue #31). Also a GitHub repository its owners
+                       # archived (gr, issue #62)
     Not Planned: 0.25  # IdeaExchange idea Salesforce declined. In the current CSV it appears only as a
                        # sub-status (main status Open), which is printed but never weighted; this entry
                        # applies when a CSV carries it as the main status (issue #31)

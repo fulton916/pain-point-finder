@@ -103,10 +103,21 @@ class RequestTests(unittest.TestCase):
         s = FakeSession([{"total_count": 1, "items": [repo()]}])
         info = []
         with mock.patch.dict("os.environ", {"GITHUB_TOKEN": ""}):
-            recs = gr.search(s, CFG, "x", SINCE, info=info, notes=[])
+            recs = gr.search(s, CFG, "x", SINCE, info=[], notes=info)
         self.assertNotIn("Authorization", s.calls[0]["headers"])
         self.assertEqual(len(recs), 1)
         self.assertEqual(info, [collect_gh.NO_TOKEN + "."])
+
+    def test_fork_true_in_the_question_keeps_forks(self):
+        s = FakeSession([{"total_count": 1, "items": [repo(name="a/fork", fork=True)]}])
+        with mock.patch.dict("os.environ", {"GITHUB_TOKEN": "tok"}):
+            recs = gr.search(s, CFG, "design fork:true", SINCE, info=[], notes=[])
+        self.assertEqual([r["title"] for r in recs], ["a/fork"])
+
+    def test_window_start_is_the_utc_date(self):
+        from datetime import timedelta
+        local = datetime(2026, 6, 5, 1, 0, tzinfo=timezone(timedelta(hours=5)))  # 2026-06-04 20:00 UTC
+        self.assertEqual(gr.build_search_query("x", local), "x pushed:>=2026-06-04")
 
 
 class RecordTests(unittest.TestCase):

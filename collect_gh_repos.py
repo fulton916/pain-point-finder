@@ -29,7 +29,7 @@ GitHub's search budget with `gh`, so one question costs one request by default.
 from __future__ import annotations
 
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 
 import requests
 
@@ -44,6 +44,13 @@ ATTRIBUTION = ("GitHub repositories (gr): stars count people who starred a repos
                "or use, not of a problem.")
 
 
+def window_start(since: datetime) -> str:
+    """The window's first day as GitHub reads it: a UTC date (a naive datetime is taken as UTC)."""
+    if since.tzinfo is not None:
+        since = since.astimezone(timezone.utc)
+    return since.date().isoformat()
+
+
 def build_search_query(query: str, since: datetime | None) -> str:
     """The question's words (GitHub matches them in name, description and topics) plus pushed:>=<since>.
     Raises when over GitHub's 256-character limit."""
@@ -52,7 +59,7 @@ def build_search_query(query: str, since: datetime | None) -> str:
         raise ValueError("github_repos: the question has no words")
     q = words
     if since is not None:
-        q += f" pushed:>={since.date().isoformat()}"
+        q += f" pushed:>={window_start(since)}"
     if len(q) > MAX_QUERY_CHARS:
         raise ValueError(f"GitHub repository query is {len(q)} characters, limit is {MAX_QUERY_CHARS}. "
                          "Shorten the question.")
@@ -120,12 +127,13 @@ def to_record(item: dict, fetched_at: str, body_max_chars: int) -> dict:
     )
 
 
-def items_to_records(items: list[dict], fetched_at: str, body_max_chars: int) -> list[dict]:
-    """Drop forks (a safety net: the search leaves them out already), validate, dedupe by URL, most stars first."""
+def items_to_records(items: list[dict], fetched_at: str, body_max_chars: int, keep_forks: bool = False) -> list[dict]:
+    """Drop forks unless keep_forks (a safety net: the search leaves them out already unless the question says
+    fork:true or fork:only), validate, dedupe by URL, most stars first."""
     records = []
     bad = 0
     for item in items:
-        if item.get("fork"):
+        if item.get("fork") and not keep_forks:
             continue
         rec = to_record(item, fetched_at, body_max_chars)
         problems = validate_record(rec)
@@ -141,20 +149,22 @@ def items_to_records(items: list[dict], fetched_at: str, body_max_chars: int) ->
 
 
 def search(session: requests.Session, cfg: dict, query: str, since: datetime, **options) -> list[dict]:
-    """One question in, validated records out. Options: info (list[str]): when GITHUB_TOKEN is empty, the
-    sentence saying the source ran unauthenticated is appended, so ppf.py prints it in the header. The
-    answer is complete either way, so it is still cached. Other options belong to other sources."""
+    """One question in, validated records out. Options: notes (list[str]): when GITHUB_TOKEN is empty, the
+    sentence saying the source ran unauthenticated is appended, so ppf.py prints it in the header. A note
+    also keeps the answer out of the 24-hour cache (the cache does not keep notes), so every unauthenticated
+    search fetches again (one request) and its header always says so. Other options belong to other sources."""
     gr = cfg.get("github_repos") or {}
     if not env("GITHUB_TOKEN"):
         log.warning("github_repos: %s", collect_gh.NO_TOKEN)
-        if options.get("info") is not None:
-            options["info"].append(collect_gh.NO_TOKEN + ".")
+        if options.get("notes") is not None:
+            options["notes"].append(collect_gh.NO_TOKEN + ".")
     q = build_search_query(query, since)
     items = fetch_items(session, cfg, q, repr(query))
-    records = items_to_records(items, now_iso(), int(gr.get("body_max_chars", 500)))
+    keep_forks = any(t in q.lower() for t in ("fork:true", "fork:only"))
+    records = items_to_records(items, now_iso(), int(gr.get("body_max_chars", 500)), keep_forks)
     if since is not None:
         # A safety net: the query already says pushed:>=, so GitHub should never send an older repository.
-        floor = since.date().isoformat()
+        floor = window_start(since)
         records = [r for r in records if not r["last_activity"] or r["last_activity"][:10] >= floor]
-    log.info("github_repos %r: %d records (since %s)", query, len(records), since.date() if since else "any date")
+    log.info("github_repos %r: %d records (since %s)", query, len(records), window_start(since) if since else "any date")
     return records
