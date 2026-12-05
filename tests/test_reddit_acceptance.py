@@ -168,11 +168,16 @@ class DoneWhen2_GetJsonDelayRetryAndSkip(unittest.TestCase):
         self.assertEqual(slept.count(7), 2, f"expected two 7s waits, got {slept}")
 
     def test_422_timeout_is_retried(self):
+        """Since #45 the retry asks for a narrower window (the 422 is the archive refusing a costly
+        keyword search), not the same query again: whole window refused, then 90-day slices answer."""
         session = mock.Mock()
-        session.get.side_effect = [fake_response(422, TIMEOUT_422), ok([POST])]
+        session.get.side_effect = [fake_response(422, TIMEOUT_422)] + [ok([POST])] + [ok([])] * 20
         with mock.patch.object(collect_reddit.time, "sleep"), mock.patch.object(common.time, "sleep"):
             records = collect_reddit.search(session, CFG, "flow", SINCE, subreddits=["salesforce"])
-        self.assertEqual(session.get.call_count, 2)
+        self.assertGreaterEqual(session.get.call_count, 2)
+        retry = session.get.call_args_list[1].kwargs["params"]
+        self.assertIn("before", retry)
+        self.assertGreater(retry["after"], int(SINCE.timestamp()))
         self.assertEqual(len(records), 1)
 
     def test_429_and_5xx_are_retried_with_backoff(self):

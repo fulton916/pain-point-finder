@@ -237,7 +237,7 @@ reddit:
     gym: [Fitness]
   # Step 2, when no topic matched: each question word (except name_search_skip_words and one-letter
   # words, at most name_search_max_words of them) is sent to the archive's subreddit name search, GET <subreddit_search_endpoint>?subreddit=<word>,
-  # with delay_seconds between words and the same 422 "Timeout" retries as posts (a word the archive
+  # with delay_seconds between words and the 422 "Timeout" retries below (timeout_retries; a word the archive
   # keeps refusing is skipped). Public, non-adult matches with at least min_subscribers subscribers
   # are ranked by subscribers and the largest auto_max are searched. Remove the endpoint line to turn
   # the name search off. Step 3, when that finds nothing: the subreddits list above.
@@ -266,13 +266,24 @@ reddit:
   # Sweep mode: posts below this score are skipped.
   min_score: 5
   # Seconds between subreddits. Measured 2026-11-25: a 100-post request with text is answered in about
-  # 4 seconds, then the archive refuses further requests for a while with 422 "Timeout. Maybe slow down
-  # a bit" (back in under a second, so it is a throttle). Five seconds between subreddits plus the
-  # retry pauses below got every subreddit answered in the live runs.
+  # 4 seconds, and a keyword search sent soon after a slow one is refused with 422 "Timeout. Maybe slow
+  # down a bit" (back in under a second).
   delay_seconds: 5.0
-  # A 422 "Timeout" answer is retried this many times, pausing timeout_pause_seconds (doubling each
-  # time: 10, 20, 40), then that subreddit is skipped with a warning. Worst case about 70 seconds per
-  # subreddit; the 24-hour cache means a question pays that once.
+  # Issue #45 (probed 2026-12-04, details in collect_reddit.py): that 422 is the archive refusing a
+  # keyword search it judges too costly right now. Long time windows are refused most; title= instead of
+  # query= and a smaller limit do not help; retrying the same query mostly earns more refusals; a
+  # 3-month window spaced 6+ seconds from the last slow query gets through. So when the whole window is
+  # refused, the posts search asks again in slice_days slices, newest first, slice_pause_seconds before
+  # each, giving up after slice_retries refusals in a row after the whole-window one, and starts no request more
+  # than slice_budget_seconds after the subreddit's first. A request takes up to about 7 seconds, so one
+  # subreddit is done in about 25 seconds at worst. When the slices stop short, the header names the
+  # date reached; when none got through, the subreddit is skipped with a note.
+  slice_days: 90
+  slice_pause_seconds: 6
+  slice_retries: 2
+  slice_budget_seconds: 18
+  # The subreddit name search (no time window to narrow) retries a 422 this many times, pausing
+  # timeout_pause_seconds (doubling: 10, 20, 40), then skips that word.
   timeout_retries: 3
   timeout_pause_seconds: 10
   # How many characters of the post text to keep.
