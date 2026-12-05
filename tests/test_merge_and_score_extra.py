@@ -205,8 +205,6 @@ class RankEdgeTests(unittest.TestCase):
         rows, _ = ms.rank([r1, r2], SCORING)
         self.assertEqual(len(rows), 2)
 
-    @unittest.skip("BUG merge_and_score.py:431 max() over parse_date results raises TypeError when one "
-                   "fetched_at is unparseable (None) and another is valid; validate_record only checks non-empty")
     def test_unparseable_fetched_at_does_not_crash(self):
         r1 = rec()
         r1["fetched_at"] = "not a date"
