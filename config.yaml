@@ -11,7 +11,8 @@ search:
   # a key and spends a daily quota, so not in the default list), as (App Store customer reviews; not in
   # the default list because one app's reviews describe one product), gd (GitHub Discussions through the
   # GraphQL API; not in the default list: upvotes run low and most projects keep their Discussions off,
-  # so add it for developer tools and open-source projects), ie (IdeaExchange CSV, local).
+  # so add it for developer tools and open-source projects), gr (GitHub repositories, stars as the score;
+  # not in the default list: stars measure interest or use, not a problem), ie (IdeaExchange CSV, local).
   default_sources: [hn, gh, se]
   # How far back: 24m = 24 months, 30d, 8w, 2y, or a YYYY-MM-DD date.
   default_since: 24m
@@ -118,6 +119,22 @@ github_discussions:
   search_min_upvotes: 0
   # How many characters of the discussion body to keep.
   body_max_chars: 2000
+
+github_repos:
+  # GitHub repositories through the REST search API, stars as the score (issue #62). Same GITHUB_TOKEN as
+  # github; without it the source runs unauthenticated (10 searches/minute) and the header says so.
+  # Repository search shares GitHub's search budget (30/minute with a token) with the issues source.
+  # The default search matches name, description and topics, not the README, and leaves forks out
+  # (checked 2026-12-05). --since becomes pushed:>=<date>.
+  endpoint: https://api.github.com/search/repositories
+  per_page: 100
+  # Pages per question, most starred first. One page (the top 100) was enough in every live check on
+  # 2026-12-05; a second page costs a second search request.
+  max_pages: 1
+  # Seconds between pages (only with max_pages above 1).
+  delay_seconds: 2.5
+  # How many characters of description, language and topics to keep.
+  body_max_chars: 500
 
 stackexchange:
   # API v2.3 advanced search. Terms pasted and cleared 2026-11-25: attribution required (CC BY-SA),
@@ -422,6 +439,9 @@ scoring:
     # One app's reviews describe one product, not a cross-market problem, so an App Store row alone never
     # counts as Strong.
     appstore: Moderate
+    # Stars count people who starred a repository: evidence of interest or use, not of how many people
+    # share a problem, so a GitHub repository row alone never counts as Strong (issue #62).
+    github_repos: Moderate
   # ---- search mode only: labels from raw score thresholds, not percentiles ----
   # One question's results are too few for percentiles to mean anything, so search mode
   # labels a row by its raw score against its own source: at or above `strong` (with
@@ -455,6 +475,12 @@ scoring:
                                                   # reviews had 0 to 767 votes, p75 = 7, 16 of 50 at 5 or more, 6 at 25 or more.
                                                   # Votes accrue over years: the 16 reviews of three GPS apps dated within 12 months
                                                   # had 0 or 1, so a short --since yields Anecdotal rows; widen it to see voted ones.
+    github_repos:  {moderate: 100, strong: 1000}  # stars (issue #62). Checked 2026-12-05, top 100 by stars pushed in the last
+                                                  # 24 months: "design skill claude" p50 640, p75 1,793, p90 7,443, min 220;
+                                                  # "dark mode" p75 815, p90 2,701; "salesforce flow" p50 3, p75 12, p90 63,
+                                                  # max 977; "jsforce" p75 3, p90 14; "running shoes" p90 1. Under 100 stars is
+                                                  # mostly personal projects in a niche; 100+ is a tool other people use.
+                                                  # strong is moot while label_caps holds gr at Moderate.
   # ---- both modes ----
   # final_score is multiplied by the weight for the row's status (matched ignoring case).
   # A problem the vendor already solved is less worth building for, so it sinks. The status
@@ -463,7 +489,7 @@ scoring:
     default: 1.0
     closed: 0.5        # GitHub issue closed (fixed or declined)
     Delivered: 0.25    # IdeaExchange idea shipped
-    Archived: 0.25     # IdeaExchange idea the site retired (its sub-status reads Never): nobody is building it,
+    Archived: 0.25     # IdeaExchange idea the site retired; also a GitHub repository its owners archived (gr, issue #62) (its sub-status reads Never): nobody is building it,
                        # so it sinks like a delivered one (issue #31)
     Not Planned: 0.25  # IdeaExchange idea Salesforce declined. In the current CSV it appears only as a
                        # sub-status (main status Open), which is printed but never weighted; this entry

@@ -30,7 +30,7 @@ FAKE_SE = "seACCEPTANCEfakeKey0000(("
 FAKE_YT = "AIzaACCEPTANCEfakeYoutubeKey000000"
 BAD_YT = "bad-youtube-key-acceptance-0123456789"
 KEYS = {"GITHUB_TOKEN": FAKE_GH, "STACKEXCHANGE_KEY": FAKE_SE, "YOUTUBE_API_KEY": FAKE_YT}
-ALL = ["hn", "gh", "gd", "se", "ie", "rd", "bs", "yt", "as"]
+ALL = ["hn", "gh", "gd", "se", "ie", "rd", "bs", "yt", "as", "gr"]  # gr added by issue #62
 
 YT_BAD_KEY_BODY = {"error": {"code": 400, "message": "API key not valid. Please pass a valid API key.",
                              "errors": [{"message": "API key not valid. Please pass a valid API key.",
@@ -160,8 +160,8 @@ class DoneWhen1AllNineUnder30s(DoctorAcceptanceBase):
         # Each answer takes 1 s. Run one after another, the ~10 requests would take ~10 s; in parallel the
         # slowest source (Bluesky, two hosts) takes ~2 s.
         rc, text, net, elapsed = self.doctor([], net=Net(delay=1.0))
-        self.assertEqual(len(self.lines(text)), 9)
-        self.assertGreaterEqual(len(net.calls), 9)
+        self.assertEqual(len(self.lines(text)), len(ALL))
+        self.assertGreaterEqual(len(net.calls), len(ALL))
         self.assertLess(elapsed, 5.0, f"took {elapsed:.1f} s: checks look serial")
         self.assertGreater(len({c[4] for c in net.calls}), 1, "all requests came from one thread")
 
@@ -175,9 +175,9 @@ class DoneWhen1AllNineUnder30s(DoctorAcceptanceBase):
         for url, _, _, timeout, _ in net.calls:
             self.assertIsNotNone(timeout, f"no timeout on {url}")
             host = url.split("/")[2]
-            key = source_of.get(host, url)  # the two GitHub /rate_limit calls belong to gh and gd, one each
+            key = source_of.get(host, url)  # the GitHub /rate_limit calls belong to gh, gd and gr, one each
             per_source.setdefault(key, []).append(timeout)
-        # Worst case: every request a source sends hangs to its timeout. gh/gd each send one /rate_limit call.
+        # Worst case: every request a source sends hangs to its timeout. gh/gd/gr each send one /rate_limit call.
         worst = max(max(sum(t) for k, t in per_source.items() if k != "https://api.github.com/rate_limit"),
                     max(per_source.get("https://api.github.com/rate_limit", [0])))
         self.assertLess(worst, 30, per_source)
@@ -187,7 +187,7 @@ class DoneWhen1AllNineUnder30s(DoctorAcceptanceBase):
             raise requests.Timeout("read timed out")
         rc, text, net, elapsed = self.doctor([], net=Net([("hn.algolia.com", hang)]))
         lines = self.lines(text)
-        self.assertEqual(len(lines), 9)
+        self.assertEqual(len(lines), len(ALL))
         self.assertEqual(self.status(lines["hn"]), "FAIL")
         self.assertEqual(len([c for c in net.calls if "algolia" in c[0]]), 1)
         self.assertLess(elapsed, 30)
@@ -215,7 +215,7 @@ class DoneWhen2BadKey(DoctorAcceptanceBase):
     def test_bad_youtube_key_others_still_run(self):
         rc, text, net, _ = self.run_bad_youtube()
         lines = self.lines(text)
-        self.assertEqual(len(lines), 9)
+        self.assertEqual(len(lines), len(ALL))
         for short in ALL:
             if short != "yt":
                 self.assertEqual(self.status(lines[short]), "OK", lines[short])
@@ -269,7 +269,7 @@ class DoneWhen3MissingKey(DoctorAcceptanceBase):
     def test_missing_keys_on_a_full_run_exit_0_when_only_skips(self):
         rc, text, _, _ = self.doctor([], env={})
         lines = self.lines(text)
-        self.assertEqual(len(lines), 9)
+        self.assertEqual(len(lines), len(ALL))
         self.assertEqual(self.status(lines["yt"]), "SKIP")
         self.assertEqual(self.status(lines["gd"]), "SKIP")
         self.assertEqual(rc, 0)
@@ -316,7 +316,7 @@ class DoneWhen5MockedSuite(DoctorAcceptanceBase):
         import socket
         with mock.patch.object(socket.socket, "connect", side_effect=AssertionError("network used")):
             rc, text, _, _ = self.doctor([])
-        self.assertEqual(len(self.lines(text)), 9)
+        self.assertEqual(len(self.lines(text)), len(ALL))
 
 
 class DoneWhen6Docs(unittest.TestCase):

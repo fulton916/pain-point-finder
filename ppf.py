@@ -40,6 +40,7 @@ import collect_appstore
 import collect_bluesky
 import collect_gh
 import collect_gh_discussions
+import collect_gh_repos
 import collect_hn
 import collect_reddit
 import collect_se
@@ -63,10 +64,11 @@ SOURCES = {
     "yt": collect_youtube,
     "as": collect_appstore,
     "gd": collect_gh_discussions,
+    "gr": collect_gh_repos,
 }
 ALIASES = {"hackernews": "hn", "github": "gh", "ideaexchange": "ie", "stackexchange": "se", "reddit": "rd",
            "bluesky": "bs", "youtube": "yt", "appstore": "as", "discussions": "gd",
-           "github_discussions": "gd"}
+           "github_discussions": "gd", "repos": "gr", "repositories": "gr", "github_repos": "gr"}
 # What a score counts, per source, for the printed line.
 UNITS = {
     "hackernews": "points",
@@ -78,6 +80,7 @@ UNITS = {
     "youtube": "likes",
     "appstore": "helpful votes",
     "github_discussions": "upvotes",
+    "github_repos": "stars",
 }
 # What the comments field counts when it is not comments (Stack Exchange stores answer_count there;
 # Bluesky stores replyCount; YouTube stores totalReplyCount).
