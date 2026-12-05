@@ -2,7 +2,7 @@
 # or distribute this software without written permission.
 
 """Unit tests for issue #64: without GITHUB_TOKEN the GitHub issues source (gh) puts the same
-"running unauthenticated" sentence into its notes as the repositories source (gr), so ppf.py prints
+"running unauthenticated" sentence into its info as the repositories source (gr), so ppf.py prints
 it in the header; with a token it adds nothing. No network: the session is faked."""
 
 import unittest
@@ -46,25 +46,26 @@ class FakeSession:
 
 class GhNoTokenNoteTests(unittest.TestCase):
     def test_no_token_adds_the_note(self):
-        s, notes = FakeSession(), []
+        s, info, notes = FakeSession(), [], []
         with mock.patch.dict("os.environ", {"GITHUB_TOKEN": ""}):
-            collect_gh.search(s, CFG, "salesforce flow", SINCE, info=[], notes=notes, repos=[])
-        self.assertEqual(notes, [collect_gh.NO_TOKEN + "."])
+            collect_gh.search(s, CFG, "salesforce flow", SINCE, info=info, notes=notes, repos=[])
+        self.assertEqual(info, [collect_gh.NO_TOKEN + "."])
+        self.assertEqual(notes, [])  # info, not notes: the answer is whole, so it is still cached
         self.assertNotIn("Authorization", s.calls[0])
 
     def test_token_adds_no_note(self):
-        s, notes = FakeSession(), []
+        s, info, notes = FakeSession(), [], []
         with mock.patch.dict("os.environ", {"GITHUB_TOKEN": "tok"}):
-            collect_gh.search(s, CFG, "salesforce flow", SINCE, info=[], notes=notes, repos=[])
-        self.assertEqual(notes, [])
+            collect_gh.search(s, CFG, "salesforce flow", SINCE, info=info, notes=notes, repos=[])
+        self.assertEqual(info + notes, [])
         self.assertEqual(s.calls[0]["Authorization"], "Bearer tok")
 
     def test_same_wording_as_gr(self):
-        gh_notes, gr_notes = [], []
+        gh_info, gr_notes = [], []
         with mock.patch.dict("os.environ", {"GITHUB_TOKEN": ""}):
-            collect_gh.search(FakeSession(), CFG, "x", SINCE, info=[], notes=gh_notes, repos=[])
+            collect_gh.search(FakeSession(), CFG, "x", SINCE, info=gh_info, notes=[], repos=[])
             collect_gh_repos.search(FakeSession(), CFG, "x", SINCE, info=[], notes=gr_notes)
-        self.assertEqual(gh_notes, gr_notes)
+        self.assertEqual(gh_info, gr_notes)
 
     def test_without_notes_option_still_runs(self):
         with mock.patch.dict("os.environ", {"GITHUB_TOKEN": ""}):
