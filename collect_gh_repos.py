@@ -37,6 +37,8 @@ import collect_gh
 from common import env, get_json, log, make_record, now_iso, validate_record
 
 SOURCE = "github_repos"
+# What a row from this source is evidence of (issue #67): one of common.KINDS.
+KIND = "adoption"
 DEFAULT_ENDPOINT = "https://api.github.com/search/repositories"
 MAX_QUERY_CHARS = 256
 # Printed with every result that includes this source (ppf.py: header and meta.attribution).

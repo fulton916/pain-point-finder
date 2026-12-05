@@ -13,7 +13,10 @@ Two modes share this code (rank(..., mode=...)):
     search  one question (ppf.py search): too few rows for percentiles to mean anything, so labels
             come from raw score thresholds per source (config scoring.source_thresholds), raised by
             comment-count thresholds where configured (scoring.comment_thresholds), and rows are
-            ordered by label first, then by final score (issue #66)
+            ordered by label first, then by final score (issue #66). Each row also carries its kind
+            (issue #67: complaint, question, adoption, discussion, from its source module's KIND); rows
+            are grouped by kind, ranked 1, 2, 3... inside each kind, and adoption rows (stars) get no
+            recency decay and the status `stale` when idle for scoring.adoption_stale_months
 
 The whole run is deterministic: the same raw files always give the same ranking.
 "The current date" for recency is the latest fetched_at found in the data, not the clock,
@@ -35,7 +38,7 @@ from difflib import SequenceMatcher
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
-from common import ROOT, load_config, log, read_jsonl, setup_logging, validate_record
+from common import KINDS, ROOT, load_config, log, read_jsonl, setup_logging, validate_record
 
 LABELS = ["Anecdotal", "Moderate", "Strong"]
 MODES = ("sweep", "search")
@@ -117,6 +120,7 @@ class Group:
     norm_title: str = ""
     sources: set[str] = field(default_factory=set)
     unique_title: bool = True  # its title appears once in each of its sources (issue #44)
+    kind: str | None = None    # search mode (issue #67): its best record's kind; None in sweep mode
 
 
 def drop_by_title(records: list[dict], patterns: list[re.Pattern], merge_log: list[dict]) -> list[dict]:
@@ -358,25 +362,47 @@ def status_weight(status: str, scoring: dict) -> float:
     return weights.get(str(status or "").strip().lower(), default)
 
 
+def default_kinds() -> dict[str, str]:
+    """Source name -> kind, from each search source module's KIND (ppf.SOURCES). Imported here, not at
+    the top, because ppf imports this module."""
+    import ppf
+    return ppf.source_kinds()
+
+
+def best_member(members: list[dict]) -> dict:
+    """The record a row shows: highest percentile, then highest raw score, then URL."""
+    return max(members, key=lambda m: (m["_pct"], m["score"] if m["score"] != "" else -1, m["url"]))
+
+
 def score_group(g: Group, scoring: dict, as_of: datetime, mode: str = "sweep") -> dict:
+    """g.kind (search mode, issue #67, set by rank()) is the row's kind; None (sweep mode) adds no kind."""
     members = g.members
-    best = max(members, key=lambda m: (m["_pct"], m["score"] if m["score"] != "" else -1, m["url"]))
+    best = best_member(members)
     sources = sorted({m["source"] for m in members})
     top_pct = best["_pct"]
     latest = latest_activity(members)
     months = months_between(latest, as_of) if latest else None
+    kind = g.kind
 
     half_life = float(scoring["recency_half_life_months"])
-    recency = 0.5 ** (months / half_life) if months is not None else float(scoring["missing_date_weight"])
+    if kind == "adoption":
+        # Stars count people who use a tool, and a finished tool needs no pushes: a 67k-star repository
+        # pushed 14 months ago is not weaker evidence than a 26k-star one pushed last week (issue #67).
+        recency = 1.0
+    else:
+        recency = 0.5 ** (months / half_life) if months is not None else float(scoring["missing_date_weight"])
     comments = max((m["comments"] for m in members if m["comments"] != ""), default="")
     comment_bonus = min(float(scoring["comment_bonus_cap"]), float(scoring["comment_bonus_scale"]) * math.log1p(comments)) if comments != "" else 0.0
     cross_bonus = float(scoring["cross_source_bonus"]) * (len(sources) - 1)
     status = best.get("status", "")
+    if kind == "adoption" and not status and months is not None \
+            and months >= float(scoring.get("adoption_stale_months", 24)):
+        status = "stale"  # no decay, so say it instead; `archived` is kept as it is
     final = (top_pct * recency + comment_bonus + cross_bonus) * status_weight(status, scoring)
     tier = search_tier(members, scoring) if mode == "search" else None
     waive = activity_waived(members, scoring) if mode == "search" else False
 
-    return {
+    row = {
         "title": best["title"],
         "best_url": best["url"],
         "source_count": len(sources),
@@ -389,6 +415,9 @@ def score_group(g: Group, scoring: dict, as_of: datetime, mode: str = "sweep") -
         "evidence_label": label_for(len(sources), top_pct, months, sources, scoring, tier, waive),
         "final_score": final,  # rounded in rank() after sorting, so tiny scores still order correctly
     }
+    if kind is not None:
+        row["kind"] = kind
+    return row
 
 
 def validate_scoring(scoring: dict) -> list[re.Pattern]:
@@ -414,6 +443,9 @@ def validate_scoring(scoring: dict) -> list[re.Pattern]:
                 raise ValueError
         except (TypeError, ValueError):
             raise SystemExit(f"config.yaml scoring.status_weights.{status} is {w!r}; must be a number >= 0") from None
+    stale = scoring.get("adoption_stale_months", 24)
+    if isinstance(stale, bool) or not isinstance(stale, (int, float)) or stale <= 0:
+        raise SystemExit(f"config.yaml scoring.adoption_stale_months is {stale!r}; must be a number of months above 0")
     waived = scoring.get("strong_without_activity") or []
     if not isinstance(waived, list) or not all(isinstance(s, str) and s.strip() for s in waived):
         raise SystemExit(f"config.yaml scoring.strong_without_activity must be a list of source names (one `- name` per line), got {waived!r}")
@@ -434,19 +466,31 @@ def validate_scoring(scoring: dict) -> list[re.Pattern]:
 
 def sort_key(row: dict, mode: str) -> tuple:
     """The one place the row order is decided (rank() sorts on it before rounding final_score).
-    Sweep: final score, highest first. Search (issue #66): evidence label first (Strong, Moderate,
+    Sweep: final score, highest first. Search: kind first (issue #67), then evidence label (issue #66) (Strong, Moderate,
     Anecdotal), then final score. final_score is a percentile within its own source, so on its own it
     put the top of 20 weak Bluesky posts above a 682-upvote Reddit post; labels come from raw per-source
     thresholds, so sorting on them first keeps strong evidence on top. Title and URL break ties."""
     tail = (-row["final_score"], row["title"].lower(), row["best_url"])
     if mode == "search":
-        return (-LABELS.index(row["evidence_label"]),) + tail
+        # Issue #67: rows are grouped by kind first (common.KINDS order), so each kind is ranked on its own.
+        return (kind_index(row.get("kind")), -LABELS.index(row["evidence_label"])) + tail
     return tail
 
 
-def rank(records: list[dict], scoring: dict, as_of: datetime | None = None, mode: str = "sweep") -> tuple[list[dict], list[dict]]:
+def kind_index(kind: str | None) -> int:
+    """Position of a kind in common.KINDS; no kind is 0 (one block), an unknown kind sorts last."""
+    if kind is None:
+        return 0
+    order = list(KINDS)
+    return order.index(kind) if kind in order else len(order)
+
+
+def rank(records: list[dict], scoring: dict, as_of: datetime | None = None, mode: str = "sweep",
+         kinds: dict[str, str] | None = None) -> tuple[list[dict], list[dict]]:
     """Pure function: records in, (ranked rows, merge log) out. Used by main(), ppf.py and the tests.
-    mode is "sweep" (percentile labels) or "search" (threshold labels); see the module docstring."""
+    mode is "sweep" (percentile labels) or "search" (threshold labels); see the module docstring.
+    kinds (search mode only) maps source name -> kind; None means every module's KIND (default_kinds).
+    In search mode `rank` counts from 1 inside each kind. Sweep mode ignores kinds."""
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
     patterns = validate_scoring(scoring)
@@ -462,12 +506,24 @@ def rank(records: list[dict], scoring: dict, as_of: datetime | None = None, mode
         as_of = max(fetched, default=None) or datetime.now(timezone.utc)
     add_percentiles(records)
     groups = dedupe(records, scoring, merge_log)
+    if mode == "search":
+        kinds = default_kinds() if kinds is None else kinds
+    else:
+        kinds = None  # sweep output is unchanged (issue #67)
+    for g in groups if kinds is not None else ():
+        # The row takes its best record's kind (the record that gives its title, link and score), so a
+        # Hacker News story merged with a GitHub issue of the same title is a discussion when the story
+        # leads. A source missing from the map counts as complaint, the kind every row had before #67.
+        best = best_member(g.members)
+        g.kind = kinds.get(best["source"], "complaint")
     rows = [score_group(g, scoring, as_of, mode) for g in groups]
     # Sort on the exact score, then round for output. Rows older than about 15 years (IdeaExchange ideas
     # from 2006) score under 0.00005; rounding first tied them all at 0.0 and ranked them by title (issue #31).
     rows.sort(key=lambda r: sort_key(r, mode))
-    for i, r in enumerate(rows, start=1):
-        r["rank"] = i
+    per_kind: Counter = Counter()
+    for r in rows:
+        per_kind[r.get("kind")] += 1
+        r["rank"] = per_kind[r.get("kind")]
         r["final_score"] = round(r["final_score"], 4)
     return rows, merge_log
 

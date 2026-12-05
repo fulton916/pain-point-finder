@@ -161,7 +161,8 @@ class CliRun:
     def compact_rows(self) -> list[list[str]]:
         lines = self.out.splitlines()
         i = lines.index(ppf.COMPACT_COLUMNS)
-        return [line.split(" | ") for line in lines[i + 1:] if line.strip()]
+        # A `## heading` line opens each kind's block (issue #67).
+        return [line.split(" | ") for line in lines[i + 1:] if line.strip() and not line.startswith("## ")]
 
 
 def run_cli(argv, net: FakeNet, token: str | None = TOKEN) -> CliRun:

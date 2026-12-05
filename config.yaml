@@ -423,6 +423,9 @@ scoring:
   strong_percentile: 0.90
   moderate_percentile: 0.75
   strong_activity_months: 24
+  # Search mode (issue #67): adoption rows (GitHub repositories: stars) get no recency decay, so a repository
+  # not pushed for this many months shows the status `stale` instead (an archived one keeps `archived`).
+  adoption_stale_months: 24
   # Sources whose rows can never be labeled above this on their own.
   # Hacker News hits for this topic were mostly news stories, not complaints.
   label_caps:

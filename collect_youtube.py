@@ -76,6 +76,8 @@ from common import (
 )
 
 SOURCE = "youtube"
+# What a row from this source is evidence of (issue #67): one of common.KINDS.
+KIND = "complaint"
 ATTRIBUTION = (
     "YouTube rows come from YouTube API Services and are subject to YouTube's Terms of Service "
     "(https://www.youtube.com/t/terms) and Google's Privacy Policy (https://policies.google.com/privacy). "

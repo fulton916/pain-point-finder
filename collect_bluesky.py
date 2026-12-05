@@ -60,6 +60,8 @@ from common import (
 )
 
 SOURCE = "bluesky"
+# What a row from this source is evidence of (issue #67): one of common.KINDS.
+KIND = "complaint"
 ATTRIBUTION = (
     "Bluesky rows come from the Bluesky public API (app.bsky.feed.searchPosts). Posts belong to their "
     "authors; likes count how far a short post spread, not how many people share the problem. Each row "

@@ -35,6 +35,8 @@ from common import (
 )
 
 SOURCE = "hackernews"
+# What a row from this source is evidence of (issue #67): one of common.KINDS.
+KIND = "discussion"
 
 
 def hn_item_url(object_id: str) -> str:
