@@ -53,6 +53,8 @@ from common import (
 )
 
 SOURCE = "github_discussions"
+# What a row from this source is evidence of (issue #67): one of common.KINDS.
+KIND = "complaint"
 # The header sentence when GITHUB_TOKEN is empty: search skips the source, and `ppf.py doctor` prints it.
 NO_TOKEN = ("github_discussions skipped: GITHUB_TOKEN is empty in .env (the GraphQL API needs one; see README, "
             "Getting a GitHub token).")

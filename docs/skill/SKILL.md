@@ -51,7 +51,7 @@ If the project lives somewhere else, use that folder for both paths. From a Bash
 | `--format compact` | One line per row (label, source, score with its unit, date, status, title and link, pipe-separated), no snippet, after the same header (source line, trend lines, note, attribution). `-` is a field the source did not give; a pipe in a title is printed as `/`. Prefer this. | `md` |
 | `--format json` | JSON instead of markdown. Use when you need to compute with the rows. | `md` |
 | `--trend` | One header line per source counting its records per half-year inside the window, every half-year from the `--since` date to today, zeros included: `reddit: 2024H2 12, 2025H1 31, 2025H2 44` (H1 is January to June, H2 July to December). Placed by posting date, else last activity; records with no date or dated before the window are counted at the end as `outside the window or undated N`. Add it for "is this growing", "is this new", "is it getting worse". The numbers are counts of matching records, nothing more: say "mentions rose from 12 to 44 per half-year in r/salesforce", not "the problem is growing", unless the user asks you to interpret, and then say which is which. | off |
-| `--limit 10` | Rows to print. | `30` |
+| `--limit 10` | Rows to print in each kind's block. | `30` |
 | `--refresh` | Fetch again instead of using the cache. The same words and flags within 24 hours are served from the local store with no requests. Only use this when the user asks for fresh data. | off |
 | `--repos owner/name,owner/other` | GitHub issues and Discussions only (not `gr`): search just these repos instead of all of GitHub. All repos go into one query, so the cost is one request per page; a long list fails when the query passes GitHub's 256-character limit. | all of GitHub |
 | `--title-only` / `--no-title-only` | Hacker News only: match the title only (the default), or the story text too. Text matching is noisier. | title only |
@@ -63,7 +63,7 @@ Keep the rate limits in mind: GitHub search allows 30 requests a minute, and eac
 
 **About the GitHub Discussions source.** `gd` asks GitHub's GraphQL API for the discussions whose titles hold the words and that were active inside the window, up to 300 (3 pages of 100), with the same read-only token as `gh`. Three things follow. Upvotes are the score and run low (checked 2026-11-27: the most upvoted "dark mode" discussion of two years had 43, "bulk api" peaked at 10), so 5 upvotes is already a handful of people agreeing; quote them as given. `answered` as the status means the thread has an accepted answer, so the question may be settled; such rows rank lower, like an answered Stack Exchange question. Run it with `gh`: an issue and a discussion with the same title (a title neither source has twice) are merged into one row marked `github + github_discussions`, which counts as two sources and is labeled Strong. Without the token the header says `github_discussions skipped: GITHUB_TOKEN is empty in .env` and the other sources still answer; tell the user and do not try to get a token yourself.
 
-**About the GitHub repositories source.** `gr` asks GitHub's repository search for the repositories whose name, description or topics hold the words and that were pushed to inside the window, most starred first, the top 100 (one page, `github_repos.max_pages`), with the same token as `gh`. Three things follow. It answers a different question from the other sources: not "do people complain about this" but "what do people use for this", so it fits when the user wants free resources, tools or skill packs. Stars count people who starred a repository: evidence of interest or use, not of a problem, so a `gr` row alone is never labeled above Moderate and the header says so in its caveat line; quote the stars as given and say what they measure. The row's title is `owner/name`, the snippet is the description followed by the language and topics, the date is the last push, and `archived` as the status means the owners stopped work on it, so it ranks lower; say so if you recommend it.
+**About the GitHub repositories source.** `gr` asks GitHub's repository search for the repositories whose name, description or topics hold the words and that were pushed to inside the window, most starred first, the top 100 (one page, `github_repos.max_pages`), with the same token as `gh`. Three things follow. It answers a different question from the other sources: not "do people complain about this" but "what do people use for this", so it fits when the user wants free resources, tools or skill packs. Stars count people who starred a repository: evidence of interest or use, not of a problem, so a `gr` row alone is never labeled above Moderate and the header says so in its caveat line; quote the stars as given and say what they measure. The row's title is `owner/name`, the snippet is the description followed by the language and topics, the date is the last push, and `archived` as the status means the owners stopped work on it, so it ranks lower; say so if you recommend it. Its rows are the `adoption` kind and print in their own block ("What people use"); they get no recency decay, and `stale` as the status means no push for 24+ months.
 
 **About the Bluesky source.** `bs` asks Bluesky's public API for the posts that match the words, most liked first, with no key. Three things follow. It is all of Bluesky, so it fits everyday topics (shoes, cooking, clothes, benefits) better than Hacker News or GitHub do, but posts are short (300 characters) and many are jokes or news, so read the text, not only the count. Likes measure how far a post spread, not how many people share the problem, so a Bluesky row alone is never labeled above Moderate. One question gets its top 100 posts: on 2026-11-26 the API refused every unauthenticated request for a further page, and the header then says `bluesky kept page 1 only (99 posts): api.bsky.app refused page 2 with HTTP 403`; that is normal, not a failure. The documented host `public.api.bsky.app` also refused everything from Sean's machine that day, so the header usually says `bluesky searched api.bsky.app (public.api.bsky.app refused with HTTP 403)`, which is the tool's fallback working as intended.
 
@@ -75,13 +75,27 @@ Keep the rate limits in mind: GitHub search allows 30 requests a minute, and eac
 
 ## Reading the compact output
 
-`--format compact` prints the same header as the markdown form (the source line, the trend lines when `--trend` was given, the note and the attribution lines), then a column line and one line per row, in rank order:
+`--format compact` prints the same header as the markdown form (the source line, the trend lines when `--trend` was given, the note and the attribution lines), then a column line, then one block per kind: a `## <heading> (<kind>, N of M rows)` line and one line per row, in rank order:
 
 ```
 Label | source | score | date | status | title | url
+## What people complain about or ask for (complaint, 2 of 2 rows)
 Moderate | github | 7 reactions | 2026-11-04 | open | New language to detect issues in Salesforce Flow | https://github.com/pmd/pmd/issues/3413
 Anecdotal | reddit | 2 upvotes | 2026-09-12 | - | Flow fault emails stopped arriving | https://www.reddit.com/r/salesforce/comments/...
+## What people use (adoption, 1 of 1 rows)
+Moderate | github_repos | 67000 stars | 2025-09-20 | - | Nutlope/hallmark | https://github.com/Nutlope/hallmark
 ```
+
+Every row has a **kind**, set by its source (issue #67), and the output prints one block per kind present, each under a `## <heading> (<kind>, N of M rows)` line, ranked 1, 2, 3... on its own and cut at `--limit` on its own:
+
+| Kind | Heading | Sources | What the score counts |
+|---|---|---|---|
+| `complaint` | What people complain about or ask for | `gh`, `gd`, `ie`, `as`, `rd`, `bs`, `yt` | people who share a problem or want a change |
+| `question` | What people ask how to do | `se` | people asking how to do something |
+| `adoption` | What people use | `gr` | people who use or watch a tool (stars) |
+| `discussion` | What people discuss | `hn` | attention a story got (points, comments) |
+
+Blocks come in that order. Adoption rows get no recency decay (stars do not fade, and a finished tool needs no pushes: a 67k-star repository pushed 14 months ago ranks above a 26k-star one pushed last week); instead a repository not pushed for 24+ months (`scoring.adoption_stale_months`) shows the status `stale`, and an archived one keeps `archived`. A row merged from sources of two kinds takes the first of them in block order (a GitHub issue merged with a Hacker News story stays a complaint). Sweep mode has no kinds. Report each block as what it is: a complaint block is evidence of a problem, a question block of a common how-to, an adoption block of what people use, a discussion block of attention. Do not add the blocks up into one measure of a problem.
 
 The columns mean what the markdown fields below mean: the label, the source (`github + ideaexchange` when two had it), the score in the source's unit, the latest activity date (the post date for sources without one), the status, the title and the link. `-` is a field the source did not give. There is no snippet: when you need to know what a post says, open the link or run the question again with `--format md`. The comment count is not in the compact line; use `--format md` or `json` when it matters (Reddit, where the archived score is stale).
 
@@ -96,7 +110,9 @@ Progress lines (`22:43:16 INFO github 'salesforce flow' page 1: 6 issues`) go to
 
 Sources: hackernews (0 records, fetched); github (6 records, fetched). Since 2024-11-25 (24m). 6 records, 6 after dedupe (0 merges, 0 dropped), showing 5. Requests sent: 2. Generated 2026-11-25T03:43:13+00:00.
 
-Rows are ordered by evidence label (Strong, then Moderate, then Anecdotal), then inside each label by score percentile within this result set, recency, comments and status. ...
+Rows are ordered in one block per kind (complaint, question, adoption, discussion), each ranked on its own ...
+
+## What people complain about or ask for (complaint, 5 of 6 rows)
 
 1. **[New language to detect issues in Salesforce Flow](https://github.com/pmd/pmd/issues/3413)**
    **Moderate** · github · 7 reactions · 26 comments · date 2026-11-04 · open
@@ -114,10 +130,10 @@ Each result is three lines:
    - The **score** uses the source's own unit: `reactions` (GitHub issues), `upvotes` (GitHub Discussions), `points` (Hacker News), `votes` (Stack Exchange question score, and IdeaExchange where 1 vote = 10 points), `upvotes` (Reddit, as archived), `likes` (Bluesky, and YouTube comment likes), `helpful votes` (App Store reviews), `stars` (GitHub repositories). Missing when the source gave none.
    - **comments** is the comment count. For Stack Exchange it is the answer count and is printed as `N answers`; for Bluesky and YouTube it is the reply count, printed as `N replies`. Missing when the source gave none.
    - **date** is the latest activity date (for YouTube, the comment's last update: its post date when never edited), or the post date for Hacker News, Reddit and Bluesky, which have no activity date, and the review's date (its last edit) for the App Store. `no date` when neither exists.
-   - **status** is `open` or `closed` for GitHub issues, `answered` for a GitHub Discussion with an accepted answer or a Stack Exchange question the site marks as answered (absent otherwise), the IdeaExchange status (for example `Delivered`; its sub-status, such as `Partial` or `Not Planned`, prints on the line under the row), and absent for Hacker News, Reddit, Bluesky, YouTube and the App Store. Closed, answered, Delivered, Archived and Not Planned rows are ranked lower because the problem may already be solved or abandoned, but the label and score are shown unchanged.
+   - **status** is `open` or `closed` for GitHub issues, `answered` for a GitHub Discussion with an accepted answer or a Stack Exchange question the site marks as answered (absent otherwise), the IdeaExchange status (for example `Delivered`; its sub-status, such as `Partial` or `Not Planned`, prints on the line under the row), `archived` or `stale` (no push for 24+ months) for GitHub repositories, and absent for Hacker News, Reddit, Bluesky, YouTube and the App Store. Closed, answered, Delivered, Archived and Not Planned rows are ranked lower because the problem may already be solved or abandoned, but the label and score are shown unchanged.
 3. The first 160 characters (`search.snippet_chars` in config.yaml) of the post body, as a snippet.
 
-The order is the tool's ranking: label first (all Strong rows, then Moderate, then Anecdotal), then inside each label score within this result set, recency, comments and status. So a Strong closed issue ranks above a Moderate open one, and inside one label a closed, answered or Delivered row sinks below an open one.
+The order is the tool's ranking: one block per kind (see "Reading the compact output"), and inside each block label first (all Strong rows, then Moderate, then Anecdotal), then inside each label score within this result set, recency, comments and status. So a Strong closed issue ranks above a Moderate open one, and inside one label a closed, answered or Delivered row sinks below an open one.
 
 ## Reading the JSON output
 
@@ -131,7 +147,9 @@ The order is the tool's ranking: label first (all Strong rows, then Moderate, th
 | `generated` | When, in UTC. |
 | `requests_sent` | Network requests this run made. `0` means everything came from the cache. |
 | `per_source` | One entry per source: `{"records": N, "from_cache": true/false}`, plus `"error": "<reason>"` when that source failed. |
-| `records`, `rows`, `shown` | Records fetched, rows after dedupe, rows printed. |
+| `records`, `rows`, `shown` | Records fetched, rows after dedupe, rows printed (in all blocks together). |
+| `kinds` | The kinds present, in block order, e.g. `["complaint", "adoption"]`. |
+| `per_kind` | Per kind: `{"heading": "What people use", "rows": N, "shown": N}`, rows after dedupe and rows printed in that block. |
 | `merges` | Rows merged as duplicates (same URL, or the same title in two different sources when it appears once in each; two rows from one source with different URLs are never merged, and a title that one source has twice or more never merges). |
 | `dropped` | Rows removed as noise by `scoring.drop_title_patterns`. |
 | `store_totals` | How many records the local store holds per source, in total. |
@@ -139,7 +157,7 @@ The order is the tool's ranking: label first (all Strong rows, then Moderate, th
 | `trend`, `trend_outside` | Only with `--trend`. `trend` is per source an object of half-year labels to record counts, in order (`{"reddit": {"2024H2": 12, "2025H1": 31, "2025H2": 44}}`); `trend_outside` is per source the count of records with no date or dated outside the window. |
 | `attribution` | A list of sentences, one per source that requires credit or a caveat (Stack Exchange: CC BY-SA 4.0; Reddit: archive, scores as archived; Bluesky: public API, likes measure spread; YouTube: the terms line with links to YouTube's Terms of Service and Google's Privacy Policy; App Store: Apple's public endpoints, helpful votes count one app's readers; GitHub repositories: stars count people who starred a repository, evidence of interest or use, not of a problem). Empty when none does. Pass them on when you quote those rows. |
 
-`rows` is a list in rank order. Each row has: `rank`, `title`, `best_url`, `evidence_label`, `sources` (`;`-separated), `source_count`, `best_source`, `raw_score`, `comments`, `latest_activity`, `status`, `top_normalized_score`, `final_score`, `snippet`. Empty strings mean the source had no value. Nothing is guessed.
+`rows` is a list in block order (the kinds in `meta.kinds`), each block in rank order. Each row has: `kind` (`complaint`, `question`, `adoption` or `discussion`), `rank` (counted from 1 inside its kind), `title`, `best_url`, `evidence_label`, `sources` (`;`-separated), `source_count`, `best_source`, `raw_score`, `comments`, `latest_activity`, `status`, `top_normalized_score`, `final_score`, `snippet`. Empty strings mean the source had no value. Nothing is guessed.
 
 Exit code `0` is normal, including zero results. Exit code `2` means a bad flag, or that a source failed and nothing came back from the others; the reason is in the stderr lines.
 
@@ -155,7 +173,7 @@ Exit code `0` is normal, including zero results. Exit code `2` means a bad flag,
 - **Read Bluesky likes as spread, not size.** A post with 50 likes was seen and liked by 50 people; it does not mean 50 people have the problem. Quote the likes and replies as given, and lean on what the post says and on whether other sources show the same problem.
 - **Read YouTube likes as agreement under one video.** A comment with 400 likes was liked by 400 viewers of that video; it is one video's audience, not a count of people with the problem. Quote the likes and replies as given, name the video (the body starts with its title), keep the link, and pass on the YouTube terms line from the header when you quote a row.
 - **Read App Store reviews as one product's users.** A review with 48 helpful votes was agreed with by 48 readers of that app's reviews; it says something about that app, not about the market. Quote the stars, the votes and the date as given, name the app (it ends the title in brackets), keep the link, and lean on whether several apps' reviews, or other sources, show the same problem.
-- **Read GitHub stars as interest, not pain.** A repository with 67,000 stars is widely known or used; it is not evidence that 67,000 people have a problem. Use `gr` rows to point at what people use, name the last push date and any `archived` status, and back a pain-point claim with the other sources.
+- **Read GitHub stars as interest, not pain.** A repository with 67,000 stars is widely known or used; it is not evidence that 67,000 people have a problem. Use `gr` rows to point at what people use, name the last push date and any `archived` or `stale` status, and back a pain-point claim with the other sources.
 - **Do not edit the tool from another project.** Report problems to Sean instead; the project has its own issues and working rules.
 
 ## What was already asked

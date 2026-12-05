@@ -52,7 +52,8 @@ import merge_and_score
 from common import log
 from store import Store
 
-# Short name -> module. Every module has SOURCE and search(session, cfg, query, since, **options).
+# Short name -> module. Every module has SOURCE, KIND (one of common.KINDS: what its rows are evidence of,
+# issue #67) and search(session, cfg, query, since, **options).
 # A module may also have ATTRIBUTION, a sentence printed with every result that includes it.
 SOURCES = {
     "hn": collect_hn,
@@ -85,6 +86,17 @@ UNITS = {
 # What the comments field counts when it is not comments (Stack Exchange stores answer_count there;
 # Bluesky stores replyCount; YouTube stores totalReplyCount).
 COMMENT_UNITS = {"stackexchange": "answers", "bluesky": "replies", "youtube": "replies"}
+
+
+def source_kinds() -> dict[str, str]:
+    """Source name (e.g. github_repos) -> the kind its module declares (e.g. adoption). A KIND that is
+    not in common.KINDS is a typo and stops the search, since its rows would fall outside every block."""
+    # A module without KIND (a test double) counts as complaint, the kind every row had before issue #67.
+    kinds = {mod.SOURCE: getattr(mod, "KIND", "complaint") for mod in SOURCES.values()}
+    bad = {name: kind for name, kind in kinds.items() if kind not in common.KINDS}
+    if bad:
+        raise RuntimeError(f"unknown KIND {bad}; each source module's KIND must be one of {', '.join(common.KINDS)}")
+    return kinds
 
 
 def parse_sources(text: str) -> list[str]:
@@ -250,7 +262,8 @@ def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, p
     """Rank the records and build the result dict."""
     search_cfg = cfg.get("search", {})
     if all_records:
-        rows, merge_log = merge_and_score.rank(all_records, cfg["scoring"], as_of=now, mode="search")
+        rows, merge_log = merge_and_score.rank(all_records, cfg["scoring"], as_of=now, mode="search",
+                                               kinds=source_kinds())
     else:
         rows, merge_log = [], []
     # The row's raw_score belongs to its best record. Several sources can share a URL, so pick
@@ -259,8 +272,19 @@ def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, p
     for r in all_records:
         by_url.setdefault(r["url"], []).append(r)
     max_chars = int(search_cfg.get("snippet_chars", 160))
+    # One block per kind (issue #67). rank() already sorted the rows by kind, then label, then score, and
+    # numbered them inside each kind; `limit` applies to each block, so a long complaint block never pushes
+    # the repositories or the questions out of the answer.
+    kinds_present = [k for k in common.KINDS if any(r.get("kind") == k for r in rows)]
+    per_kind = {k: {"heading": common.KINDS[k], "rows": sum(1 for r in rows if r.get("kind") == k), "shown": 0}
+                for k in kinds_present}
     out_rows = []
-    for r in rows[:limit]:
+    for r in rows:
+        kind = r.get("kind")
+        if kind in per_kind:
+            if per_kind[kind]["shown"] >= limit:
+                continue
+            per_kind[kind]["shown"] += 1
         row = dict(r)
         candidates = by_url.get(r["best_url"], [])
         best = max(candidates, key=lambda m: (m["score"] if m["score"] != "" else -1)) if candidates else None
@@ -284,12 +308,17 @@ def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, p
             "records": len(all_records),
             "rows": len(rows),
             "shown": len(out_rows),
+            "kinds": kinds_present,
+            "per_kind": per_kind,
             "merges": sum(1 for m in merge_log if m["reason"] != "dropped_title_pattern"),
             "dropped": sum(1 for m in merge_log if m["reason"] == "dropped_title_pattern"),
             "store_totals": store_counts,
             "note": " ".join(source_notes + [
-                    "Rows are ordered by evidence label (Strong, then Moderate, then Anecdotal), then inside each "
-                    "label by score percentile within this result set, recency, comments and status. "
+                    "Rows are ordered in one block per kind (complaint, question, adoption, discussion), each "
+                    "ranked on its own and cut at the limit on its own. Inside a block rows are ordered by evidence "
+                    "label (Strong, then Moderate, then Anecdotal), then inside each label by score percentile "
+                    "within this result set, recency (none for adoption rows: stars do not fade; status stale "
+                    "marks a repository not pushed for 24+ months), comments and status. "
                     "Evidence labels come from the raw score thresholds in config.yaml "
                     "(scoring.source_thresholds), or the comment-count thresholds (scoring.comment_thresholds) "
                     "when those are higher; 2+ sources is always Strong. "
@@ -393,7 +422,12 @@ def format_md(result: dict) -> str:
     if not result["rows"]:
         lines.append("No results.")
         return "\n".join(lines)
+    kind = object()  # no block yet
     for r in result["rows"]:
+        if r.get("kind") != kind:
+            kind = r.get("kind")
+            if kind:
+                lines += ([""] if lines[-1] else []) + [kind_heading(m, kind), ""]
         src = r["sources"]
         best_source = r.get("best_source") or src.split(";")[0]
         unit = UNITS.get(best_source, "score")
@@ -418,9 +452,18 @@ def format_md(result: dict) -> str:
 COMPACT_COLUMNS = "Label | source | score | date | status | title | url"
 
 
+def kind_heading(meta: dict, kind: str) -> str:
+    """`## What people use (adoption, 12 of 40 rows)`: the block heading for one kind (issue #67)."""
+    info = (meta.get("per_kind") or {}).get(kind) or {}
+    heading = info.get("heading") or common.KINDS.get(kind, kind)
+    count = f", {info['shown']} of {info['rows']} rows" if "rows" in info else ""
+    return f"## {heading} ({kind}{count})"
+
+
 def format_compact(result: dict) -> str:
     """One line per row and no snippet, for a caller that pays for every character (a Claude session).
     `Label | source | score units | date | status | title | url`; `-` is a field the source did not give.
+    A `## <heading> (<kind>, N of M rows)` line opens each kind's block (issue #67).
     The header keeps the source line, the trend lines, the note and the attribution lines."""
     m = result["meta"]
     lines = [f"Pain Point Finder: \"{m['query']}\"", source_line(m)]
@@ -432,7 +475,12 @@ def format_compact(result: dict) -> str:
         lines.append("No results.")
         return "\n".join(lines)
     lines.append(COMPACT_COLUMNS)
+    kind = object()  # no block yet
     for r in result["rows"]:
+        if r.get("kind") != kind:
+            kind = r.get("kind")
+            if kind:
+                lines.append(kind_heading(m, kind))
         src = r["sources"]
         best_source = r.get("best_source") or src.split(";")[0]
         score = f"{r['raw_score']} {UNITS.get(best_source, 'score')}" if r["raw_score"] != "" else "-"
@@ -546,7 +594,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--format", choices=["md", "json", "compact"], default="md",
                    help="md: readable markdown with a snippet per row; json: for programs; compact: one line per row "
                         "(Label | source | score | date | status | title | url), no snippet, for a Claude caller")
-    s.add_argument("--limit", type=int, help="rows to print (default from config.yaml)")
+    s.add_argument("--limit", type=positive_int, help="rows to print per kind block (default from config.yaml)")
     s.add_argument("--refresh", action="store_true", help="ignore the cache and fetch again")
     s.add_argument("--trend", action="store_true", help="add one header line per source with its record count per "
                    "half-year inside the window (2024H2 12, 2025H1 31, ...); meta.trend in JSON")

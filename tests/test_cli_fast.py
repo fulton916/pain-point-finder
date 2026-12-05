@@ -146,7 +146,8 @@ class CompactFormatTests(unittest.TestCase):
         self.assertIn("note text", lines)
         self.assertIn("Credit line.", lines)
         self.assertIn(ppf.COMPACT_COLUMNS, lines)
-        rows = lines[lines.index(ppf.COMPACT_COLUMNS) + 1:]
+        # A `## heading` line opens each kind's block (issue #67); the rest are rows.
+        rows = [l for l in lines[lines.index(ppf.COMPACT_COLUMNS) + 1:] if not l.startswith("## ")]
         self.assertEqual(rows, [
             "Strong | github + hackernews | 42 reactions | 2026-03-04 | closed | Flow / limits [beta] | https://github.com/a/b/issues/1",
             "Anecdotal | hackernews | - | - | - | No numbers here | https://news.ycombinator.com/item?id=2",

@@ -75,6 +75,8 @@ from common import (
 )
 
 SOURCE = "stackexchange"
+# What a row from this source is evidence of (issue #67): one of common.KINDS.
+KIND = "question"
 ATTRIBUTION = (
     "Stack Exchange content is from the Stack Exchange Network (https://stackexchange.com), "
     "written by its users and licensed CC BY-SA 4.0. Each row links to the original question."

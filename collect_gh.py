@@ -37,6 +37,8 @@ from common import (
 )
 
 SOURCE = "github"
+# What a row from this source is evidence of (issue #67): one of common.KINDS.
+KIND = "complaint"
 API_VERSION = "2022-11-28"
 # Logged by search and printed by `ppf.py doctor` when GITHUB_TOKEN is empty.
 NO_TOKEN = "GITHUB_TOKEN is empty: running unauthenticated (10 searches/minute)"

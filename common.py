@@ -39,6 +39,19 @@ FIELDS = [
     "fetched_at",
 ]
 
+# Row kinds (issue #67): what a row is evidence of. Each search source module declares one as KIND.
+# Search output prints one block per kind present, in this order, under this heading.
+#   complaint   votes count people who share a problem or want a change (gh, gd, ie, as, rd, bs, yt)
+#   question    votes count people asking how to do something (se)
+#   adoption    stars count people who use or watch a tool (gr); no recency decay, `stale` when idle 24+ months
+#   discussion  points and comments measure attention to a story (hn)
+KINDS = {
+    "complaint": "What people complain about or ask for",
+    "question": "What people ask how to do",
+    "adoption": "What people use",
+    "discussion": "What people discuss",
+}
+
 ROOT = Path(__file__).resolve().parent
 USER_AGENT = "pain-point-finder (research tool)"
 

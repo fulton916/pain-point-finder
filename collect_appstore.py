@@ -56,6 +56,8 @@ from common import (
 )
 
 SOURCE = "appstore"
+# What a row from this source is evidence of (issue #67): one of common.KINDS.
+KIND = "complaint"
 ATTRIBUTION = (
     "App Store rows come from Apple's public iTunes Search API and customer-review feeds. Reviews belong to "
     "their authors; helpful votes count the readers of one app's reviews who agreed, not how many people share "

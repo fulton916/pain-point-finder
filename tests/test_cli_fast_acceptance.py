@@ -158,7 +158,8 @@ class CompactFormatAcceptance(SearchHarness):
         self.assertEqual(rc, 0)
         lines = out.rstrip("\n").split("\n")
         self.assertIn(ppf.COMPACT_COLUMNS, lines, "no column header line")
-        rows = lines[lines.index(ppf.COMPACT_COLUMNS) + 1:]
+        # A `## heading` line opens each kind's block (issue #67); the rest are rows.
+        rows = [l for l in lines[lines.index(ppf.COMPACT_COLUMNS) + 1:] if not l.startswith("## ")]
         self.assertEqual(len(rows), 5, f"expected one line per row for 5 records: {rows}")
         self.assertNotIn("SNIPPET-", out, "a body snippet leaked into compact output")
         seen_urls = set()

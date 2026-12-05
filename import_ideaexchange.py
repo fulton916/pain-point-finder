@@ -39,6 +39,8 @@ from common import (
 )
 
 SOURCE = "ideaexchange"
+# What a row from this source is evidence of (issue #67): one of common.KINDS.
+KIND = "complaint"
 # ppf.py never serves a LOCAL source from its 24-hour cache: reading the CSV is free, and an edit to it must
 # show up on the next search (issue #47).
 LOCAL = True

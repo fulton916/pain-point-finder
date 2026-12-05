@@ -90,6 +90,8 @@ from common import (
 )
 
 SOURCE = "reddit"
+# What a row from this source is evidence of (issue #67): one of common.KINDS.
+KIND = "complaint"
 ATTRIBUTION = (
     "Reddit rows come from the Arctic Shift archive (https://github.com/ArthurHeitmann/arctic_shift), "
     "not from Reddit's API. Posts belong to their Reddit authors; scores are as archived, usually at "
