@@ -94,6 +94,8 @@ COMMENTS_DISABLED = "commentsDisabled"
 VIDEO_SKIP_REASONS = {COMMENTS_DISABLED, "videoNotFound", "commentThreadNotFound", "forbidden"}
 QUOTA_REASONS = {"quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "userRateLimitExceeded"}
 _WARNED_NO_KEY = False
+# The header sentence when YOUTUBE_API_KEY is empty: search skips the source, and `ppf.py doctor` prints it.
+NO_KEY = "youtube skipped: YOUTUBE_API_KEY is empty in .env (see README, Getting a YouTube API key)."
 
 
 class CommentsDisabled(Exception):
@@ -400,7 +402,7 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
         raise ValueError("youtube: the question has no words")
     key = api_key()
     if not key:
-        why = "youtube skipped: YOUTUBE_API_KEY is empty in .env (see README, Getting a YouTube API key)."
+        why = NO_KEY
         if not _WARNED_NO_KEY:
             log.warning("%s", why)
             _WARNED_NO_KEY = True
@@ -419,6 +421,14 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
     return records
 
 
+def probe(session: requests.Session, cfg: dict, key: str, timeout: int = 30) -> dict:
+    """One videos.list call, one try: 1 quota unit from the shared pool, not one of the 100 daily search.list
+    calls. Used by --check-key and `ppf.py doctor`. Raises RuntimeError (QuotaExceeded included) with the
+    API's own message, never the key."""
+    params = {"part": "id", "chart": "mostPopular", "maxResults": 1, "key": key}
+    return api_get(session, f"{cfg['youtube']['endpoint'].rstrip('/')}/videos", params, max_tries=1, timeout=timeout)
+
+
 def check_key(cfg: dict) -> int:
     """One videos.list call (1 unit, not one of the 100 daily search.list calls): does the key work? The
     API never says how much quota is left, so the daily allowance and this run's spend are reported instead."""
@@ -427,10 +437,8 @@ def check_key(cfg: dict) -> int:
     if not key:
         print("FAILED: YOUTUBE_API_KEY is empty in .env. See README, Getting a YouTube API key.")
         return 1
-    session = requests.Session()
-    params = {"part": "id", "chart": "mostPopular", "maxResults": 1, "key": key}
     try:
-        api_get(session, f"{yt['endpoint'].rstrip('/')}/videos", params, max_tries=1)
+        probe(requests.Session(), cfg, key)
     except (QuotaExceeded, RuntimeError, CommentsDisabled) as e:
         print(f"FAILED: {redact(str(e))}")
         print("'API key not valid' means the key is wrong; 'has not been used in project' or 'is disabled' means "

@@ -86,6 +86,8 @@ FILTER = "withbody"
 # so a backoff from /search/advanced does not stall an unrelated call.
 BACKOFF_UNTIL: dict[str, float] = {}
 _WARNED_NO_KEY = False
+# Logged by search and printed by `ppf.py doctor` when STACKEXCHANGE_KEY is empty.
+NO_KEY = "STACKEXCHANGE_KEY is empty: running without a key (300 requests/day instead of 10,000)"
 # Sites whose web address is <name>.com, not <name>.stackexchange.com: the founding sites and Stack
 # Apps, with their meta and language versions (meta.stackoverflow, es.stackoverflow). Every other
 # api_site_parameter is <name>.stackexchange.com, meta sites included (meta.cooking), except
@@ -173,7 +175,7 @@ def key_param() -> dict[str, str]:
     key = env("STACKEXCHANGE_KEY")
     if not key:
         if not _WARNED_NO_KEY:
-            log.warning("STACKEXCHANGE_KEY is empty: running without a key (300 requests/day instead of 10,000)")
+            log.warning("%s", NO_KEY)
             _WARNED_NO_KEY = True
         return {}
     SECRETS.add(key)
@@ -336,19 +338,33 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
     return records
 
 
+def probe(session: requests.Session, cfg: dict, timeout: int = 30) -> dict:
+    """One tiny request (one question from stackexchange.site, no words, one try), as --check-key and
+    `ppf.py doctor` send it. Returns the answer, which carries quota_remaining and quota_max. A 4xx raises
+    the API's own explanation as RuntimeError (no URL, so no key); a 403/429 raises RateLimited."""
+    se = cfg["stackexchange"]
+    method = se["endpoint"].rsplit("/2.3/", 1)[-1]
+    params = dict(build_params(cfg, "", None, 1, se["site"], 0), pagesize=1, **key_param())
+    wait_for_backoff(method)
+    try:
+        data, _ = get_json(session, se["endpoint"], params=params, max_tries=1, timeout=timeout)
+    except requests.HTTPError as e:
+        raise api_error(e) from None
+    note_response(method, data)
+    return data
+
+
 def check_key(cfg: dict) -> int:
     """One tiny request: does the key work, and how much of today's quota is left?"""
     se = cfg["stackexchange"]
-    session = requests.Session()
-    params = dict(build_params(cfg, "", None, 1, se["site"], 0), pagesize=1, **key_param())
-    wait_for_backoff(se["endpoint"].rsplit("/2.3/", 1)[-1])
     try:
-        data, _ = get_json(session, se["endpoint"], params=params, max_tries=1)
-    except requests.HTTPError as e:
-        print(f"FAILED: {api_error(e)}")
-        print("A 400 with error 400/bad_parameter means the key is wrong. Check STACKEXCHANGE_KEY in .env.")
+        data = probe(requests.Session(), cfg)
+    except RuntimeError as e:
+        print(f"FAILED: {e}")
+        if "bad_parameter" in str(e):
+            print("A 400 with error 400/bad_parameter means the key is wrong. Check STACKEXCHANGE_KEY in .env.")
         return 1
-    except (RateLimited, RuntimeError) as e:
+    except RateLimited as e:
         print(f"FAILED: {e}")
         return 1
     print(f"OK: {'key accepted' if env('STACKEXCHANGE_KEY') else 'no key (300 requests/day)'}")

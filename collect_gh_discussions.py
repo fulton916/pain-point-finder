@@ -53,6 +53,9 @@ from common import (
 )
 
 SOURCE = "github_discussions"
+# The header sentence when GITHUB_TOKEN is empty: search skips the source, and `ppf.py doctor` prints it.
+NO_TOKEN = ("github_discussions skipped: GITHUB_TOKEN is empty in .env (the GraphQL API needs one; see README, "
+            "Getting a GitHub token).")
 API_VERSION = "2022-11-28"
 MAX_QUERY_CHARS = 256
 # Longest pause on a rate-limit answer. A spent budget resets within the hour; waiting that long would stall
@@ -280,8 +283,7 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
     not cache the partial answer. Other options belong to other sources."""
     gd = cfg["github_discussions"]
     if not env("GITHUB_TOKEN"):
-        why = ("github_discussions skipped: GITHUB_TOKEN is empty in .env (the GraphQL API needs one; see README, "
-               "Getting a GitHub token).")
+        why = NO_TOKEN
         log.warning("%s", why)
         if options.get("notes") is not None:
             options["notes"].append(why)

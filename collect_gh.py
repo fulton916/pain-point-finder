@@ -38,6 +38,8 @@ from common import (
 
 SOURCE = "github"
 API_VERSION = "2022-11-28"
+# Logged by search and printed by `ppf.py doctor` when GITHUB_TOKEN is empty.
+NO_TOKEN = "GITHUB_TOKEN is empty: running unauthenticated (10 searches/minute)"
 
 
 def headers() -> dict[str, str]:
@@ -46,7 +48,7 @@ def headers() -> dict[str, str]:
     if token:
         h["Authorization"] = f"Bearer {token}"
     else:
-        log.warning("GITHUB_TOKEN is empty: running unauthenticated (10 searches/minute)")
+        log.warning("%s", NO_TOKEN)
     return h
 
 

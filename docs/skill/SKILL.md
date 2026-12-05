@@ -165,6 +165,14 @@ lists the past searches stored in the local database, newest first, 20 by defaul
 
 ## When something goes wrong
 
+When a source fails or is skipped in the header, or before a long run of searches, check every source at once:
+
+```powershell
+D:\Projects\Pain_Point_Finder\.venv\Scripts\python.exe D:\Projects\Pain_Point_Finder\ppf.py doctor
+```
+
+It takes a few seconds, stores nothing, and prints one line per source: `source (name) | OK/FAIL/SKIP | checked | detail | ms`. FAIL means a search would fail there now, with the reason (and which `.env` key is wrong when it is the key); SKIP means a key the source needs is missing, worded as the search header words it. `--sources rd,bs` checks only those, `--format json` gives `meta` (`ok`, `fail`, `skip`) and `checks`. Exit code 1 means at least one FAIL. Tell the user which sources are down, search with the rest (`--sources`), and do not try to fix keys yourself. The lines below explain each source's header messages.
+
 - `github (failed: ...)` in the header: the token is missing or wrong. `.env` in the project folder needs `GITHUB_TOKEN=` set to a read-only fine-grained token. The other sources still answer.
 - `github_discussions (0 records, fetched; github_discussions skipped: GITHUB_TOKEN is empty in .env ...)` in the header: the token is missing, so Discussions were not searched. Tell the user and go on with the other sources. `github_discussions (failed: github_discussions: HTTP 401 ...)`: the token is wrong or expired. `... the GraphQL budget is spent ...`: the hour's 5,000 points are used up; try again later.
 - `stackexchange (failed: stackexchange API error: ...)` in the header: the message names the cause. `throttle_violation` means the daily quota is used up or a backoff was ignored; wait and try later. `bad_parameter` with a key complaint means `STACKEXCHANGE_KEY` in `.env` is wrong. The other sources still answer.
