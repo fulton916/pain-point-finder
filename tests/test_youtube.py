@@ -159,6 +159,18 @@ class RecordMappingTests(unittest.TestCase):
         self.assertTrue(bare["body"].startswith("Every pair"))
         self.assertEqual(len(collect_youtube.to_record(THREAD, VIDEO, FETCHED, body_max_chars=40)["body"]), 40)
 
+    def test_html_entities_in_the_video_title_and_channel_are_unescaped(self):
+        # search.list returns snippet.title HTML-escaped (issue #46).
+        session = FakeSession([video_item("v1", "Tom&#39;s list: shoes &amp; socks &quot;2026&quot;", "Run &amp; Test")],
+                              {"v1": [{"items": [thread(1, 3, video_id="v1")]}]})
+        with env_key(), mock.patch.object(collect_youtube.time, "sleep"):
+            records = collect_youtube.search(session, CFG, "best running shoes", SINCE)
+        self.assertEqual(len(records), 1)
+        body = records[0]["body"]
+        self.assertTrue(body.startswith("[Tom's list: shoes & socks \"2026\" (Run & Test)] Comment number 1"), body)
+        for entity in ("&#39;", "&amp;", "&quot;"):
+            self.assertNotIn(entity, body)
+
     def test_missing_counts_and_dates_stay_empty_not_zero(self):
         t = json.loads(json.dumps(THREAD))
         del t["snippet"]["totalReplyCount"]

@@ -51,6 +51,7 @@ run. A video with comments disabled (HTTP 403 commentsDisabled) is skipped with 
 
 from __future__ import annotations
 
+import html
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -257,8 +258,9 @@ def fetch_videos(session: requests.Session, cfg: dict, query: str, since: dateti
         video_id = str((item.get("id") or {}).get("videoId") or "").strip()
         snippet = item.get("snippet") or {}
         if video_id:
-            videos.append({"video_id": video_id, "title": str(snippet.get("title") or ""),
-                           "channel": str(snippet.get("channelTitle") or "")})
+            # search.list returns titles HTML-escaped (Tom&#39;s, &amp;) even though comments come as plainText.
+            videos.append({"video_id": video_id, "title": html.unescape(str(snippet.get("title") or "")),
+                           "channel": html.unescape(str(snippet.get("channelTitle") or ""))})
     log.info("youtube %r: %d videos", query, len(videos))
     return videos
 
