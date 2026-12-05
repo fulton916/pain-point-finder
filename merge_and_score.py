@@ -11,7 +11,9 @@ Writes:
 Two modes share this code (rank(..., mode=...)):
     sweep   the whole topic: scores become percentiles within their source, labels from percentiles
     search  one question (ppf.py search): too few rows for percentiles to mean anything, so labels
-            come from raw score thresholds per source (config scoring.source_thresholds)
+            come from raw score thresholds per source (config scoring.source_thresholds), raised by
+            comment-count thresholds where configured (scoring.comment_thresholds), and rows are
+            ordered by label first, then by final score (issue #66)
 
 The whole run is deterministic: the same raw files always give the same ranking.
 "The current date" for recency is the latest fetched_at found in the data, not the clock,
@@ -272,20 +274,28 @@ def latest_activity(members: list[dict]) -> datetime | None:
     return max(dates) if dates else None
 
 
-def threshold_tier(members: list[dict], thresholds: dict) -> int:
-    """Search mode: 2 if any member's raw score reaches its source's `strong` threshold, 1 if any
-    reaches `moderate`, else 0. A source with no thresholds configured contributes 0."""
+def threshold_tier(members: list[dict], thresholds: dict, field: str = "score") -> int:
+    """Search mode: 2 if any member's raw `field` value (score, or comments for comment_thresholds)
+    reaches its source's `strong` threshold, 1 if any reaches `moderate`, else 0. A source with no
+    thresholds configured contributes 0."""
     tier = 0
     for m in members:
         t = thresholds.get(m["source"])
-        if not t or m["score"] == "":
+        if not t or m.get(field, "") == "":
             continue
-        score = float(m["score"])
-        if score >= float(t["strong"]):
+        value = float(m[field])
+        if value >= float(t["strong"]):
             tier = max(tier, 2)
-        elif score >= float(t["moderate"]):
+        elif value >= float(t["moderate"]):
             tier = max(tier, 1)
     return tier
+
+
+def search_tier(members: list[dict], scoring: dict) -> int:
+    """Search mode (issue #66): the higher of the score tier (scoring.source_thresholds) and the
+    comment tier (scoring.comment_thresholds). label_for still applies the activity rule and label_caps."""
+    return max(threshold_tier(members, scoring.get("source_thresholds") or {}),
+               threshold_tier(members, scoring.get("comment_thresholds") or {}, field="comments"))
 
 
 # Statuses that mean an idea is still being asked for (IdeaExchange's main statuses, matched ignoring case).
@@ -363,7 +373,7 @@ def score_group(g: Group, scoring: dict, as_of: datetime, mode: str = "sweep") -
     cross_bonus = float(scoring["cross_source_bonus"]) * (len(sources) - 1)
     status = best.get("status", "")
     final = (top_pct * recency + comment_bonus + cross_bonus) * status_weight(status, scoring)
-    tier = threshold_tier(members, scoring.get("source_thresholds") or {}) if mode == "search" else None
+    tier = search_tier(members, scoring) if mode == "search" else None
     waive = activity_waived(members, scoring) if mode == "search" else False
 
     return {
@@ -387,13 +397,17 @@ def validate_scoring(scoring: dict) -> list[re.Pattern]:
     for source, cap in (scoring.get("label_caps") or {}).items():
         if cap not in LABELS:
             raise SystemExit(f"config.yaml scoring.label_caps.{source} is {cap!r}; must be one of {LABELS}")
-    for source, t in (scoring.get("source_thresholds") or {}).items():
-        try:
-            moderate, strong = float(t["moderate"]), float(t["strong"])
-        except (KeyError, TypeError, ValueError):
-            raise SystemExit(f"config.yaml scoring.source_thresholds.{source} must be {{moderate: <number>, strong: <number>}}, got {t!r}") from None
-        if strong < moderate:
-            raise SystemExit(f"config.yaml scoring.source_thresholds.{source}: strong ({strong:g}) is below moderate ({moderate:g})")
+    for key in ("source_thresholds", "comment_thresholds"):
+        table = scoring.get(key) or {}
+        if not isinstance(table, dict):
+            raise SystemExit(f"config.yaml scoring.{key} must be a map of source: {{moderate: <number>, strong: <number>}}, got {table!r}")
+        for source, t in table.items():
+            try:
+                moderate, strong = float(t["moderate"]), float(t["strong"])
+            except (KeyError, TypeError, ValueError):
+                raise SystemExit(f"config.yaml scoring.{key}.{source} must be {{moderate: <number>, strong: <number>}}, got {t!r}") from None
+            if strong < moderate:
+                raise SystemExit(f"config.yaml scoring.{key}.{source}: strong ({strong:g}) is below moderate ({moderate:g})")
     for status, w in (scoring.get("status_weights") or {}).items():
         try:
             if float(w) < 0:
@@ -418,6 +432,18 @@ def validate_scoring(scoring: dict) -> list[re.Pattern]:
     return patterns
 
 
+def sort_key(row: dict, mode: str) -> tuple:
+    """The one place the row order is decided (rank() sorts on it before rounding final_score).
+    Sweep: final score, highest first. Search (issue #66): evidence label first (Strong, Moderate,
+    Anecdotal), then final score. final_score is a percentile within its own source, so on its own it
+    put the top of 20 weak Bluesky posts above a 682-upvote Reddit post; labels come from raw per-source
+    thresholds, so sorting on them first keeps strong evidence on top. Title and URL break ties."""
+    tail = (-row["final_score"], row["title"].lower(), row["best_url"])
+    if mode == "search":
+        return (-LABELS.index(row["evidence_label"]),) + tail
+    return tail
+
+
 def rank(records: list[dict], scoring: dict, as_of: datetime | None = None, mode: str = "sweep") -> tuple[list[dict], list[dict]]:
     """Pure function: records in, (ranked rows, merge log) out. Used by main(), ppf.py and the tests.
     mode is "sweep" (percentile labels) or "search" (threshold labels); see the module docstring."""
@@ -439,7 +465,7 @@ def rank(records: list[dict], scoring: dict, as_of: datetime | None = None, mode
     rows = [score_group(g, scoring, as_of, mode) for g in groups]
     # Sort on the exact score, then round for output. Rows older than about 15 years (IdeaExchange ideas
     # from 2006) score under 0.00005; rounding first tied them all at 0.0 and ranked them by title (issue #31).
-    rows.sort(key=lambda r: (-r["final_score"], r["title"].lower(), r["best_url"]))
+    rows.sort(key=lambda r: sort_key(r, mode))
     for i, r in enumerate(rows, start=1):
         r["rank"] = i
         r["final_score"] = round(r["final_score"], 4)
