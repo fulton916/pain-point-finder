@@ -152,5 +152,9 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
     q = build_search_query(query, since)
     items = fetch_items(session, cfg, q, repr(query))
     records = items_to_records(items, now_iso(), int(gr.get("body_max_chars", 500)))
+    if since is not None:
+        # A safety net: the query already says pushed:>=, so GitHub should never send an older repository.
+        floor = since.date().isoformat()
+        records = [r for r in records if not r["last_activity"] or r["last_activity"][:10] >= floor]
     log.info("github_repos %r: %d records (since %s)", query, len(records), since.date() if since else "any date")
     return records

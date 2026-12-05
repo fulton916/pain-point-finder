@@ -93,6 +93,12 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(s.calls[1]["params"]["page"], 2)
         self.assertEqual(len(recs), 200)
 
+    def test_repo_pushed_before_the_window_is_dropped(self):
+        s = FakeSession([{"total_count": 2, "items": [repo(name="a/new"), repo(name="a/old", pushed="2026-06-04T23:59:59Z")]}])
+        with mock.patch.dict("os.environ", {"GITHUB_TOKEN": "tok"}):
+            recs = gr.search(s, CFG, "x", SINCE, info=[], notes=[])
+        self.assertEqual([r["title"] for r in recs], ["a/new"])
+
     def test_no_token_runs_unauthenticated_and_says_so(self):
         s = FakeSession([{"total_count": 1, "items": [repo()]}])
         info = []
