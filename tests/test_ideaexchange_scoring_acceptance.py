@@ -2,9 +2,9 @@
 # or distribute this software without written permission.
 
 """Acceptance tests for issue #31 (IdeaExchange scoring), one class per "Done when" line. No network:
-the ie source is a local file, so each test writes its own JSONL or CSV into a temp folder and points
-cfg["paths"]["raw_dir"] at it. Tests on the checked-in CSV need no guard (it is tracked); the test on the
-real data/raw/ideaexchange.jsonl is skipped where that file is missing (CI).  Run:  python -m unittest -v"""
+the ie source is a local file, so each test writes its own CSV into a temp folder and points
+cfg["ideaexchange"]["csv_path"] at it (search reads the CSV directly since issue #47). Tests on the
+checked-in CSV need no guard (it is tracked).  Run:  python -m unittest -v"""
 
 from __future__ import annotations
 
@@ -21,12 +21,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import import_ideaexchange as ie  # noqa: E402
 import merge_and_score as ms  # noqa: E402
 import ppf  # noqa: E402
-from common import ROOT, load_config, make_record, write_jsonl  # noqa: E402
+from common import ROOT, load_config, make_record  # noqa: E402
 from store import Store  # noqa: E402
 
 AS_OF = datetime(2026, 11, 27, tzinfo=timezone.utc)
 FETCHED = "2026-11-27T00:00:00+00:00"
-RAW_JSONL = ROOT / "data" / "raw" / "ideaexchange.jsonl"
 
 # Ideas the way the importer produces them: posted date only, no activity date, votes as the score.
 IDEAS = [
@@ -74,7 +73,15 @@ class DefaultWindowReturnsRowsAndHeaderSaysNotDateFiltered(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.cfg = load_config()
         self.cfg["paths"]["raw_dir"] = self.tmp.name
-        write_jsonl(str(Path(self.tmp.name) / "ideaexchange.jsonl"), IDEAS)
+        csv_path = Path(self.tmp.name) / "ideaexchange.csv"
+        self.cfg["ideaexchange"]["csv_path"] = str(csv_path)
+        with open(csv_path, "w", encoding="utf-8", newline="") as f:
+            w = csv.writer(f)
+            w.writerow(ie.REQUIRED_COLUMNS + ie.OPTIONAL_COLUMNS)
+            for r in IDEAS:  # body is "points: N" or "points: N; sub-status: S"
+                parts = dict(p.split(": ", 1) for p in r["body"].split("; "))
+                w.writerow([r["title"], r["url"], parts["points"], r["score"], r["status"], r["created_at"],
+                            r["comments"], parts.get("sub-status", "")])
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -123,9 +130,8 @@ class DefaultWindowReturnsRowsAndHeaderSaysNotDateFiltered(unittest.TestCase):
         self.assertEqual(args[3], "24m")  # no --since given: the config default window
         self.assertEqual(kwargs, {"site": None, "subreddits": None, "apps": None, "trend": False})
 
-    @unittest.skipUnless(RAW_JSONL.exists(), "data/raw/ideaexchange.jsonl is not imported here (run import_ideaexchange.py)")
-    def test_real_imported_file_answers_salesforce_reports_with_rows_and_the_header_sentence(self):
-        cfg = load_config()  # the real raw_dir
+    def test_real_checked_in_csv_answers_salesforce_reports_with_rows_and_the_header_sentence(self):
+        cfg = load_config()  # the real data/ideaexchange.csv (tracked, so this runs in CI too)
         result = run_ie_search(cfg)
         self.assertGreater(len(result["rows"]), 0)
         self.assertTrue(all("reports" in r["title"].lower() for r in result["rows"]))
@@ -239,13 +245,13 @@ class SubStatusPrintsOnTheRow(unittest.TestCase):
         self.cfg = load_config()
         self.cfg["paths"]["raw_dir"] = self.tmp.name
         self.csv_path = Path(self.tmp.name) / "ideaexchange.csv"
+        self.cfg["ideaexchange"]["csv_path"] = str(self.csv_path)
         with open(self.csv_path, "w", encoding="utf-8", newline="") as f:
             w = csv.writer(f)
             w.writerow(ie.REQUIRED_COLUMNS + ie.OPTIONAL_COLUMNS)
             w.writerow(["Ability to Set Accounts as Inactive", "https://ideas.example.com/15", "65910", "6683", "Open", "2007-04-19", "", "Not Planned"])
             w.writerow(["Dependent page layouts for accounts", "https://ideas.example.com/1", "125570", "12619", "Delivered", "2006-11-16", "", "Partial"])
             w.writerow(["Inline editing on accounts related lists", "https://ideas.example.com/4", "90380", "9060", "Open", "2007-10-05", "", ""])
-        ie.import_csv(self.csv_path, str(Path(self.tmp.name) / "ideaexchange.jsonl"))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -291,8 +297,8 @@ class SubStatusPrintsOnTheRow(unittest.TestCase):
         self.assertEqual(row["status"], "Open")
 
     def test_checked_in_csv_has_sub_statuses_that_print(self):
-        """The real data/ideaexchange.csv (tracked) imported into the temp folder: Partial and Not Planned print."""
-        ie.import_csv(ROOT / "data" / "ideaexchange.csv", str(Path(self.tmp.name) / "ideaexchange.jsonl"))
+        """The real data/ideaexchange.csv (tracked): Partial and Not Planned print."""
+        self.cfg["ideaexchange"]["csv_path"] = str(ROOT / "data" / "ideaexchange.csv")
         md = ppf.format_md(run_ie_search(self.cfg, query="accounts contacts inactive"))
         lines = self.row_lines(md, "Ability to Set Accounts & Contacts as Inactive")
         self.assertIn("sub-status: Not Planned", lines[2])

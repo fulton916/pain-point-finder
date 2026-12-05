@@ -188,7 +188,10 @@ def _fetch_all(cfg, query, sources, since, scope, refresh, store, session, repos
         purge = getattr(mod, "purge_old_rows", None)
         if purge is not None:
             purge(store, cfg, now)
-        records = None if refresh else store.cached(query, mod.SOURCE, scope, float(search_cfg.get("cache_hours", 24)), now)
+        # A LOCAL source (IdeaExchange, a file in the repo) costs no request, so it is read every time: the
+        # cache would only hide an edit to the file for a day (issue #47).
+        local = getattr(mod, "LOCAL", False)
+        records = None if refresh or local else store.cached(query, mod.SOURCE, scope, float(search_cfg.get("cache_hours", 24)), now)
         if records is None:
             to_fetch.append(short)
         else:
