@@ -118,9 +118,61 @@ class SlicesAfterRefusal(unittest.TestCase):
         # whole window refused, first slice refused once, then everything answers
         got, partial, calls, _, _ = self.run_fetch(lambda p, n: n in (0, 1), since_days=100,
                                                    budget=1000, slice_days=90)
-        self.assertEqual(calls[1]["after"], calls[2]["after"], "the refused slice is asked again as it was")
-        self.assertEqual(len(got), 2)
+        self.assertEqual(calls[1]["before"], calls[2]["before"], "the refused slice is asked again from the same end")
+        self.assertEqual(calls[1]["before"] - calls[2]["after"], 45 * DAY, "at half the span")
+        self.assertEqual(len(got), 3)  # 45 + 45 + 10 days
         self.assertEqual(partial, {})
+
+    def test_halving_stops_at_seven_days(self):
+        got, partial, calls, _, _ = self.run_fetch(lambda p, n: n < 5, since_days=100, budget=1000,
+                                                   slice_days=90, slice_retries=10)
+        spans = [(c["before"] - c["after"]) // DAY for c in calls[1:5]]
+        self.assertEqual(spans, [90, 45, 22, 11])
+        self.assertEqual((calls[5]["before"] - calls[5]["after"]) // DAY, 7)
+
+    def test_slice_retries_zero_means_no_slices(self):
+        got, partial, calls, _, _ = self.run_fetch(lambda p, n: True, budget=1000, slice_retries=0)
+        self.assertIsNone(got)
+        self.assertEqual(len(calls), 1)
+
+    def test_full_slice_continues_from_its_oldest_post_without_a_gap(self):
+        clock = Clock()
+        now = int(datetime.now(timezone.utc).timestamp())
+        calls = []
+
+        def archive(session, url, params=None, **kw):
+            calls.append(dict(params))
+            if "before" not in params:
+                raise http_error(422, TIMEOUT_422)
+            if len(calls) == 2:  # first slice is full: 2 posts with limit 2, oldest 10 days ago
+                return {"data": [post("s", now - DAY, "a"), post("s", now - 10 * DAY, "b")]}, None
+            return {"data": []}, None
+
+        cfg = cfg_with(slice_days=90, slice_budget_seconds=1000)
+        since = datetime.now(timezone.utc) - timedelta(days=100)
+        with mock.patch.object(collect_reddit, "get_json", side_effect=archive),              mock.patch.object(collect_reddit.time, "sleep", side_effect=clock.sleep),              mock.patch.object(collect_reddit.time, "monotonic", side_effect=clock.monotonic):
+            collect_reddit.fetch_subreddit(object(), cfg, "flow", since, "s", 2, {})
+        self.assertEqual(calls[2]["before"], now - 10 * DAY, "next slice starts at the full slice's oldest post")
+
+    def test_slice_requests_get_one_try_and_a_short_timeout(self):
+        clock = Clock()
+        archive = FakeArchive(clock, whole_window)
+        with mock.patch.object(collect_reddit, "get_json", side_effect=archive) as gj,              mock.patch.object(collect_reddit.time, "sleep", side_effect=clock.sleep),              mock.patch.object(collect_reddit.time, "monotonic", side_effect=clock.monotonic):
+            collect_reddit.fetch_subreddit(object(), cfg_with(), "flow",
+                                           datetime.now(timezone.utc) - timedelta(days=30), "s", 100, {})
+        self.assertEqual(gj.call_args_list[1].kwargs.get("max_tries"), 1)
+        self.assertLessEqual(gj.call_args_list[1].kwargs.get("timeout"), 15)
+
+    def test_server_error_in_a_slice_keeps_the_slices_already_fetched(self):
+        clock = Clock()
+        answers = [http_error(422, TIMEOUT_422), ({"data": [post("s", 1764000000, "a")]}, None),
+                   RuntimeError("gave up after 1 tries: HTTP 502")]
+        partial: dict = {}
+        with mock.patch.object(collect_reddit, "get_json", side_effect=answers),              mock.patch.object(collect_reddit.time, "sleep", side_effect=clock.sleep),              mock.patch.object(collect_reddit.time, "monotonic", side_effect=clock.monotonic):
+            got = collect_reddit.fetch_subreddit(object(), cfg_with(slice_budget_seconds=1000), "flow",
+                                                 datetime.now(timezone.utc) - timedelta(days=365), "s", 100, partial)
+        self.assertEqual(len(got), 1)
+        self.assertIn("s", partial)
 
     def test_refusals_in_a_row_stop_the_slices_and_name_the_date_reached(self):
         # whole window refused, slice 1 answers, then every slice is refused

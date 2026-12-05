@@ -104,6 +104,8 @@ EMPTY_BODIES = {"[removed]", "[deleted]", ""}
 # Subreddits returned per name-search word. The archive matches names, so a word rarely has many.
 NAME_SEARCH_LIMIT = 25
 # Question words never sent to the name search when config.yaml has no reddit.name_search_skip_words.
+# The narrowest slice a refused slice is halved down to (issue #45).
+MIN_SLICE_DAYS = 7
 DEFAULT_SKIP_WORDS = {"a", "an", "the", "and", "or", "of", "to", "for", "in", "on", "with", "is", "are",
                       "how", "what", "why", "best", "vs", "my", "i"}
 
@@ -191,14 +193,20 @@ def fetch_in_slices(session: requests.Session, cfg: dict, query: str, since: dat
                     subreddit: str, limit: int, started: float) -> tuple[list[dict], datetime | None]:
     """After the archive refused the whole window: ask for it again in reddit.slice_days slices,
     newest first, reddit.slice_pause_seconds before each request. A refused slice is asked again
-    after the pause; after reddit.slice_retries refusals in a row following the whole-window one it
-    gives up, so a subreddit gets at most slice_retries + 1 refused tries in a row. Stops when the window is covered,
-    when the refusals run out, or before a request that would start more than reddit.slice_budget_seconds
-    after `started` (time.monotonic() when this subreddit's first request went out).
+    after the pause with half the span (at least MIN_SLICE_DAYS), since a narrower window is what
+    gets through. At most reddit.slice_retries + 1 refusals in a row, the whole-window one counting
+    as the first (slice_retries 0 means no slices at all). A slice that comes back full (`limit`
+    posts) may hold more, so the next slice starts at its oldest post instead of at its start.
+    Stops when the window is covered, when the refusals run out, or before a request that would
+    start more than reddit.slice_budget_seconds after `started` (time.monotonic() when this
+    subreddit's first request went out). Each slice request gets one try and a 15-second timeout
+    from get_json, so its own retries cannot run far past the budget; a 429, 5xx or lost connection
+    ends the slicing and keeps the slices already fetched.
     Returns (posts, reached): reached is the oldest date covered without a gap, None when no slice
     got through. Any error other than the 422 'Timeout' is raised."""
     rd = cfg["reddit"]
     span = timedelta(days=max(1.0, float(rd.get("slice_days", 90))))
+    floor = timedelta(days=MIN_SLICE_DAYS)
     pause = float(rd.get("slice_pause_seconds", 6))
     budget = float(rd.get("slice_budget_seconds", 18))
     retries = int(rd.get("slice_retries", 2))
@@ -207,6 +215,8 @@ def fetch_in_slices(session: requests.Session, cfg: dict, query: str, since: dat
     reached: datetime | None = None
     refused = 1  # the whole window was just refused
     while since is None or end > since:
+        if refused > retries:
+            break
         if time.monotonic() - started + pause > budget:
             log.warning("reddit r/%s: %.0fs budget for slices spent", subreddit, budget)
             break
@@ -217,20 +227,28 @@ def fetch_in_slices(session: requests.Session, cfg: dict, query: str, since: dat
         params = build_params(cfg, query, start, subreddit, limit)
         params["before"] = int(end.timestamp())
         try:
-            data, _ = get_json(session, rd["endpoint"], params=params)
+            data, _ = get_json(session, rd["endpoint"], params=params, max_tries=1, timeout=15)
         except requests.HTTPError as e:
             if not timeout_error(e):
                 raise
             refused += 1
             log.warning("reddit r/%s: archive refused the slice %s to %s (%d/%d refusals in a row)", subreddit,
                         start.date(), end.date(), refused, retries + 1)
-            if refused > retries:
-                break
+            span = max(span / 2, floor)
             continue
+        except (RateLimited, RuntimeError) as e:  # 429, 5xx or no connection, after get_json's one try
+            log.warning("reddit r/%s: slice %s to %s failed (%s); keeping the slices already fetched",
+                        subreddit, start.date(), end.date(), e)
+            break
         refused = 0
         got = _posts_of(data)
         log.info("reddit r/%s %r %s to %s: %d posts", subreddit, query, start.date(), end.date(), len(got))
         posts.extend(got)
+        if len(got) >= params["limit"]:
+            dates = [int(p["created_utc"]) for p in got if isinstance(p, dict) and p.get("created_utc") not in (None, "")]
+            oldest = datetime.fromtimestamp(min(dates), tz=timezone.utc) if dates else start
+            if start < oldest < end:
+                start = oldest  # the slice was cut off at `limit`; carry on from its oldest post
         reached = end = start
     return posts, reached
 
@@ -264,7 +282,7 @@ def fetch_subreddit(session: requests.Session, cfg: dict, query: str, since: dat
 
 
 # What to try, said with every 'refused' note and error (issue #45).
-TRY_NEXT = "a shorter --since (such as 3m) or fewer subreddits makes the query cheaper; or ask again in a minute"
+TRY_NEXT = "a shorter --since (such as 3m) makes the query cheaper; or ask again in a minute"
 
 
 def fetch_posts(session: requests.Session, cfg: dict, query: str, since: datetime | None,
@@ -514,7 +532,12 @@ def main(argv: list[str] | None = None) -> int:
     # Sweep: every topic keyword in every configured subreddit, newest first.
     for keyword in cfg["keywords"]:
         try:
-            posts.extend(fetch_posts(session, cfg, keyword, since, rd["subreddits"], int(rd.get("sweep_limit", 100))))
+            partial: dict[str, datetime] = {}
+            posts.extend(fetch_posts(session, cfg, keyword, since, rd["subreddits"], int(rd.get("sweep_limit", 100)),
+                                     partial=partial))
+            for sub, when in partial.items():
+                log.warning("reddit %r: r/%s searched only back to %s (the archive refused the longer search); "
+                            "older posts are missing from this sweep", keyword, sub, when.date())
         except (requests.HTTPError, RateLimited, RuntimeError) as e:
             log.error("reddit %r: %s", keyword, e)
         time.sleep(float(rd.get("delay_seconds", 1.0)))

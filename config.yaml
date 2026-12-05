@@ -274,7 +274,8 @@ reddit:
   # query= and a smaller limit do not help; retrying the same query mostly earns more refusals; a
   # 3-month window spaced 6+ seconds from the last slow query gets through. So when the whole window is
   # refused, the posts search asks again in slice_days slices, newest first, slice_pause_seconds before
-  # each, giving up after slice_retries refusals in a row after the whole-window one, and starts no request more
+  # each (a refused slice is asked again at half the span), giving up after slice_retries + 1 refusals in a
+  # row counting the whole-window one (0 = no slices), and starts no request more
   # than slice_budget_seconds after the subreddit's first. A request takes up to about 7 seconds, so one
   # subreddit is done in about 25 seconds at worst. When the slices stop short, the header names the
   # date reached; when none got through, the subreddit is skipped with a note.

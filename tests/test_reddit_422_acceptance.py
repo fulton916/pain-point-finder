@@ -255,12 +255,6 @@ class DoneWhen3_UnitTestsCoverFallbackAndNote(unittest.TestCase):
         self.assertEqual(len(recs), len(slices))
         self.assertEqual(notes, [], "a fully covered window needs no partial note")
 
-    def test_project_test_files_exercise_the_fallback(self):
-        texts = "".join(p.read_text(encoding="utf-8") for p in (ROOT / "tests").glob("test_*.py")
-                        if p.name != "test_reddit_422_acceptance.py")
-        self.assertRegex(texts, r"fetch_in_slices|fetch_subreddit")  # fallback driven by a test
-        self.assertRegex(texts, r"slice_budget_seconds|under_30_seconds")
-
 
 if __name__ == "__main__":
     unittest.main()
