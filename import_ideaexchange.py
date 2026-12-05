@@ -63,19 +63,11 @@ def search(session, cfg: dict, query: str, since, **options) -> list[dict]:
 
     A query word equal to the config `topic` (Salesforce) is skipped: every idea in the CSV is about
     the topic, and its titles never repeat the word, so "salesforce reports" means "reports" here."""
-    rel = (cfg.get("ideaexchange") or {}).get("csv_path") or "data/ideaexchange.csv"
-    path = ROOT / rel  # an absolute csv_path (tests) replaces ROOT
-    if not path.exists():
+    all_records, why = load(cfg)
+    if why:
         # Part of the answer is missing, so the header says so (`notes`, like a missing YouTube key)
         # and ppf.py does not cache the empty result.
-        return _skip(options, not_found(rel))
-    try:
-        all_records = read_csv(path)
-    except ValueError as e:  # a required column is missing
-        return _skip(options, f"ideaexchange skipped: {e}")
-    except (OSError, csv.Error) as e:
-        # A hand-edited file: open in Excel (locked on Windows) or damaged. The other sources still answer.
-        return _skip(options, f"ideaexchange skipped: could not read {rel} ({type(e).__name__}: {e}).")
+        return _skip(options, why)
     if options.get("info") is not None:
         options["info"].append(NOT_DATE_FILTERED)
     topic = str(cfg.get("topic") or "").strip().lower()
@@ -85,6 +77,22 @@ def search(session, cfg: dict, query: str, since, **options) -> list[dict]:
     records = [r for r in all_records if all(w in (r.get("title") or "").lower() for w in words)]
     log.info("ideaexchange %r: %d records (local CSV)", query, len(records))
     return records
+
+
+def load(cfg: dict) -> tuple[list[dict], str]:
+    """Every valid record of the CSV and "", or [] and the sentence saying why the source is skipped
+    (missing file, missing column, unreadable file). Used by search and by `ppf.py doctor`."""
+    rel = (cfg.get("ideaexchange") or {}).get("csv_path") or "data/ideaexchange.csv"
+    path = ROOT / rel  # an absolute csv_path (tests) replaces ROOT
+    if not path.exists():
+        return [], not_found(rel)
+    try:
+        return read_csv(path), ""
+    except ValueError as e:  # a required column is missing
+        return [], f"ideaexchange skipped: {e}"
+    except (OSError, csv.Error) as e:
+        # A hand-edited file: open in Excel (locked on Windows) or damaged. The other sources still answer.
+        return [], f"ideaexchange skipped: could not read {rel} ({type(e).__name__}: {e})."
 
 
 def not_found(rel: str) -> str:

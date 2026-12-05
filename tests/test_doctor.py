@@ -273,7 +273,7 @@ class MissingKeyTests(DoctorBase):
         import_ideaexchange.search(None, cfg, "x", None, notes=notes)
         self.assertEqual(notes, [check["detail"]])
 
-    def test_broken_ideaexchange_csv_fails(self):
+    def test_broken_ideaexchange_csv_skips_as_search_does(self):
         import tempfile
         from pathlib import Path
         with tempfile.TemporaryDirectory() as d:
@@ -281,9 +281,41 @@ class MissingKeyTests(DoctorBase):
             path.write_text("title,url\nA,https://x\n", encoding="utf-8")
             cfg = dict(CFG, ideaexchange=dict(CFG["ideaexchange"], csv_path=str(path)))
             result = doctor.run(cfg, [("ie", "ideaexchange")], session=FakeSession())
-        self.assertEqual(result["checks"][0]["status"], "FAIL")
+            notes: list[str] = []
+            import_ideaexchange.search(None, cfg, "x", None, notes=notes)
+        self.assertEqual(result["checks"][0]["status"], "SKIP")
         self.assertIn("missing columns", result["checks"][0]["detail"])
-        self.assertEqual(doctor.exit_code(result), 1)
+        self.assertEqual(notes, [result["checks"][0]["detail"]])
+        self.assertEqual(doctor.exit_code(result), 0)
+
+
+class ReviewFixTests(DoctorBase):
+    def test_bluesky_http_error_fails_like_search_instead_of_falling_back(self):
+        # search's first_page falls back only on RateLimited/RuntimeError; a 400 fails the source.
+        rc, text, session = self.run_doctor(["--sources", "bs"],
+                                            routes={"public.api.bsky.app": lambda p: response(400, {"error": "InvalidRequest"})})
+        self.assertEqual(rc, 1)
+        self.assertIn(" | FAIL | ", text)
+        self.assertIn("HTTP 400", text)
+        self.assertEqual(len(session.calls), 1)
+
+    def test_bluesky_unreachable_primary_falls_back(self):
+        def down(p):
+            raise requests.ConnectionError("no route")
+        rc, text, _ = self.run_doctor(["--sources", "bs"], routes={"public.api.bsky.app": down})
+        self.assertEqual(rc, 0)
+        self.assertIn("fallback api.bsky.app answered (public.api.bsky.app refused with no answer", text)
+
+    def test_odd_reddit_date_keeps_the_check_ok(self):
+        rc, text, _ = self.run_doctor(["--sources", "rd"], routes={
+            "arctic-shift.photon-reddit.com": lambda p: response(body={"data": [{"created_utc": "1764892800.5"}]})})
+        self.assertEqual(rc, 0)
+        self.assertIn(" | OK | ", text)
+
+    def test_rate_limit_url_keeps_an_enterprise_prefix(self):
+        cfg = dict(CFG, github=dict(CFG["github"], endpoint="https://ghe.example.com/api/v3/search/issues"))
+        self.assertEqual(doctor.rate_limit_url(cfg), "https://ghe.example.com/api/v3/rate_limit")
+        self.assertEqual(doctor.rate_limit_url(CFG), "https://api.github.com/rate_limit")
 
 
 class OptionTests(DoctorBase):

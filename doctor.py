@@ -27,7 +27,6 @@ Every request gets one try and a short timeout, so a run ends in well under 30 s
 
 from __future__ import annotations
 
-import csv
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -44,7 +43,7 @@ import collect_reddit
 import collect_se
 import collect_youtube
 import import_ideaexchange
-from common import ROOT, RateLimited, env, get_json, now_iso, redact
+from common import RateLimited, env, get_json, now_iso, redact
 
 OK, FAIL, SKIP = "OK", "FAIL", "SKIP"
 # Seconds to wait for one answer. Bluesky may need two requests, so a run stays under 30 seconds.
@@ -73,9 +72,15 @@ def check_hn(session: requests.Session, cfg: dict) -> str:
 
 
 def rate_limit_url(cfg: dict) -> str:
-    """https://api.github.com/rate_limit, on the host of github.endpoint."""
-    parts = urlsplit(cfg["github"]["endpoint"])
-    return f"{parts.scheme}://{parts.netloc}/rate_limit"
+    """https://api.github.com/rate_limit: github.endpoint up to its /search/ part, so a GitHub Enterprise
+    prefix (https://ghe.example.com/api/v3/search/issues) is kept."""
+    endpoint = str(cfg["github"]["endpoint"])
+    if "/search/" in endpoint:
+        base = endpoint.split("/search/", 1)[0]
+    else:
+        parts = urlsplit(endpoint)
+        base = f"{parts.scheme}://{parts.netloc}"
+    return f"{base.rstrip('/')}/rate_limit"
 
 
 def _github_budget(session: requests.Session, cfg: dict, resource: str) -> dict:
@@ -121,16 +126,12 @@ def _ie_path(cfg: dict) -> str:
 
 
 def check_ie(session: requests.Session, cfg: dict) -> str:
-    rel = _ie_path(cfg)
-    path = ROOT / rel
-    if not path.exists():
-        raise Skip(import_ideaexchange.not_found(rel))
-    try:
-        records = import_ideaexchange.read_csv(path)
-    except (OSError, csv.Error) as e:
-        raise RuntimeError(f"could not read {rel} ({type(e).__name__}: {e})") from None
+    # The loader search uses: a missing or broken CSV makes search skip the source, so it is a SKIP here.
+    records, why = import_ideaexchange.load(cfg)
+    if why:
+        raise Skip(why)
     if not records:
-        raise RuntimeError(f"{rel} has no valid rows")
+        raise Skip(f"ideaexchange: {_ie_path(cfg)} has no valid rows, so a search finds nothing there.")
     return f"{len(records)} ideas parsed"
 
 
@@ -140,7 +141,10 @@ def check_rd(session: requests.Session, cfg: dict) -> str:
     params = collect_reddit.build_params(cfg, "", None, sub, 1)  # no words: a plain listing, never refused for cost
     data, resp = get_json(session, rd["endpoint"], params=params, max_tries=1, timeout=TIMEOUT)
     posts = collect_reddit._posts_of(data)
-    newest = collect_reddit.epoch_iso(posts[0].get("created_utc"))[:10] if posts and isinstance(posts[0], dict) else ""
+    try:
+        newest = collect_reddit.epoch_iso(posts[0].get("created_utc"))[:10] if posts and isinstance(posts[0], dict) else ""
+    except (TypeError, ValueError, OverflowError, OSError):
+        newest = ""  # the archive answered; only the date of its newest post could not be read
     detail = f"r/{sub} newest archived post {newest}" if newest else f"r/{sub} answered with no posts"
     remaining = resp.headers.get("X-RateLimit-Remaining") if resp is not None else None
     if remaining:
@@ -156,7 +160,7 @@ def check_bs(session: requests.Session, cfg: dict) -> str:
     try:
         get_json(session, endpoint, params=params, max_tries=1, timeout=TIMEOUT)
         return f"{collect_bluesky.host_of(endpoint)} answered"
-    except (RateLimited, RuntimeError, requests.HTTPError) as e:
+    except (RateLimited, RuntimeError) as e:  # what first_page falls back on; any other 4xx fails search too
         if not fallback:
             raise
         first = collect_bluesky.refusal(e)

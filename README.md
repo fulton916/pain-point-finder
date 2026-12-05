@@ -240,7 +240,7 @@ yt (youtube) | FAIL | the --check-key request (videos.list, 1 quota unit) | yout
 
 - **OK**: the key and the endpoint work. The detail shows what is left (GitHub's budgets, Stack Exchange's daily quota) or which Bluesky host answered.
 - **FAIL**: a search would fail for that source now. The detail gives the reason in plain words and, when it is the key's fault, which line of `.env` to fix.
-- **SKIP**: a key the source needs is missing (YouTube, GitHub Discussions), or the IdeaExchange CSV is missing. A search skips it with the same sentence.
+- **SKIP**: a key the source needs is missing (YouTube, GitHub Discussions), or the IdeaExchange CSV is missing or unreadable. A search skips it with the same sentence.
 
 `--sources hn,se` checks only those sources; `--format json` prints the same data as JSON. The exit code is 1 when any source FAILs, else 0. Keys are never printed.
 
