@@ -7,6 +7,7 @@
     python ppf.py search "..." --format json --refresh
     python ppf.py search "..." --format compact --trend
     python ppf.py history --limit 20
+    python ppf.py doctor --sources hn,se --format json
     python ppf.py sweep
 
 `search` asks every selected source one question (all sources at once, one thread each), saves what
@@ -15,6 +16,9 @@ per row (compact) or JSON. Asking the same question again within `search.cache_h
 requests. `--trend` adds each source's record count per half-year inside the window.
 
 `history` lists past searches from data/evidence.db, newest first.
+
+`doctor` checks every source's key and endpoint at once with the cheapest request each, one line per
+source (OK, FAIL or SKIP), and stores nothing. Exit code 1 when any source FAILs.
 
 `sweep` is the original batch mode: every config keyword and repo, written to data/raw/ and
 ranked into data/output/ranked.csv.
@@ -41,6 +45,7 @@ import collect_reddit
 import collect_se
 import collect_youtube
 import common
+import doctor
 import import_ideaexchange
 import merge_and_score
 from common import log
@@ -484,6 +489,16 @@ def cmd_history(args: argparse.Namespace, cfg: dict) -> int:
     return 0
 
 
+def cmd_doctor(args: argparse.Namespace, cfg: dict) -> int:
+    """Which sources work right now: one cheap request per source, all at once, nothing stored."""
+    common.load_env()
+    sources = parse_sources(args.sources or ",".join(SOURCES))
+    result = doctor.run(cfg, [(s, SOURCES[s].SOURCE) for s in sources])
+    text = doctor.format_json(result) if args.format == "json" else doctor.format_text(result)
+    sys.stdout.write(text + "\n")
+    return doctor.exit_code(result)
+
+
 def cmd_sweep(args: argparse.Namespace, cfg: dict) -> int:
     # One failing API must not stop the others or the ranking; the raw file it wrote last time stays.
     for name, run in (("hackernews", lambda: collect_hn.main()), ("github", lambda: collect_gh.main([])),
@@ -548,6 +563,14 @@ def build_parser() -> argparse.ArgumentParser:
     h = sub.add_parser("history", help="list past searches from data/evidence.db, newest first")
     h.add_argument("--limit", type=positive_int, default=20, help="runs to list (default 20)")
     h.set_defaults(func=cmd_history)
+
+    d = sub.add_parser("doctor", help="check every source's key and endpoint at once (one cheap request each, "
+                       "nothing stored); exit code 1 when any source fails")
+    d.add_argument("--sources", help="comma list of sources to check (default: all of them)")
+    d.add_argument("--format", choices=["text", "json"], default="text",
+                   help="text: one line per source (source | status | checked | detail | ms); json: for a program "
+                        "or a Claude caller")
+    d.set_defaults(func=cmd_doctor)
 
     w = sub.add_parser("sweep", help="batch mode: every config keyword and repo, then rank to data/output")
     w.set_defaults(func=cmd_sweep)

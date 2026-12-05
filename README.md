@@ -223,6 +223,27 @@ date | query | sources | since | records
 
 `query` is the question as stored (lower-cased, single spaces), `sources` are the sources that answered in full on that run (a source that failed or answered in part is not stored, so it is missing from the line), `since` is the window, and `records` is how many records those sources returned together, before dedupe. A run answered entirely from the cache stores nothing new and so does not appear again.
 
+### Doctor: which sources work right now
+
+```powershell
+python ppf.py doctor
+```
+
+checks every source's key and endpoint in about 3 seconds, before a real search fails partway. Each source gets its cheapest request, all at once: Hacker News one search hit, GitHub issues and Discussions the free `/rate_limit` page, Stack Exchange the same one-question request as `--check-key`, Reddit one archive post with no search words (a keyword search can be refused for cost), Bluesky one post (from the fallback host when the documented one refuses), YouTube one `videos.list` call (1 quota unit, no `search.list`), the App Store one iTunes Search API call, and IdeaExchange reads its CSV. Nothing is stored. It prints one line per source:
+
+```
+Pain Point Finder doctor: 9 sources, 8 OK, 1 FAIL, 0 SKIP in 2.3 s. ...
+source | status | checked | detail | ms
+gh (github) | OK | GitHub /rate_limit (free) | token accepted; search budget 30/30 left this minute, resets 12:42 UTC | 1208 ms
+yt (youtube) | FAIL | the --check-key request (videos.list, 1 quota unit) | youtube API error HTTP 400 badRequest: API key not valid. ... (YOUTUBE_API_KEY in .env is wrong, ...) | 1185 ms
+```
+
+- **OK**: the key and the endpoint work. The detail shows what is left (GitHub's budgets, Stack Exchange's daily quota) or which Bluesky host answered.
+- **FAIL**: a search would fail for that source now. The detail gives the reason in plain words and, when it is the key's fault, which line of `.env` to fix.
+- **SKIP**: a key the source needs is missing (YouTube, GitHub Discussions), or the IdeaExchange CSV is missing. A search skips it with the same sentence.
+
+`--sources hn,se` checks only those sources; `--format json` prints the same data as JSON. The exit code is 1 when any source FAILs, else 0. Keys are never printed.
+
 ### Evidence labels
 
 One question returns too few rows for percentiles to mean anything, so search mode labels each row by its raw score against its own source's thresholds in `config.yaml` (`scoring.source_thresholds`): at or above `strong`, with activity in the last 24 months, is **Strong**; at or above `moderate` is **Moderate**; else **Anecdotal**. Appearing in 2+ sources is always Strong. IdeaExchange is the one exception to the activity rule (`scoring.strong_without_activity`): its CSV has posted dates only, and an idea posted in 2007 may still be gathering votes, so an idea whose status is Open or In Development is Strong on votes alone; a Delivered or Archived idea at the same votes is not. Hacker News rows alone are capped at Moderate because most hits for this topic are news, not complaints; Reddit rows alone because their archived scores are stale; Bluesky rows alone because likes measure how far a post spread, not how many people share the problem; YouTube rows alone because comment likes count the viewers of one video who agreed; App Store rows alone because one app's reviews describe one product (`scoring.label_caps`).
@@ -351,7 +372,8 @@ GitHub runs the same suite on every pull request to main and every push to main 
 ## File layout
 
 ```
-ppf.py                   the command line: search (one question), history (past searches) and sweep (whole topic)
+ppf.py                   the command line: search (one question), history (past searches), doctor (which sources work) and sweep (whole topic)
+doctor.py                the checks behind `ppf.py doctor`: one cheap request per source, nothing stored
 store.py                 SQLite evidence store: every fetched record, every search run
 config.yaml              search defaults, topic, keywords, repos, scoring weights
 .env                     your API keys (ignored by git)

@@ -68,7 +68,7 @@ def search(session, cfg: dict, query: str, since, **options) -> list[dict]:
     if not path.exists():
         # Part of the answer is missing, so the header says so (`notes`, like a missing YouTube key)
         # and ppf.py does not cache the empty result.
-        return _skip(options, f"ideaexchange skipped: {rel} not found; make it by hand (see README).")
+        return _skip(options, not_found(rel))
     try:
         all_records = read_csv(path)
     except ValueError as e:  # a required column is missing
@@ -85,6 +85,11 @@ def search(session, cfg: dict, query: str, since, **options) -> list[dict]:
     records = [r for r in all_records if all(w in (r.get("title") or "").lower() for w in words)]
     log.info("ideaexchange %r: %d records (local CSV)", query, len(records))
     return records
+
+
+def not_found(rel: str) -> str:
+    """The header sentence when the CSV is missing: search skips the source, and `ppf.py doctor` prints it."""
+    return f"ideaexchange skipped: {rel} not found; make it by hand (see README)."
 
 
 def _skip(options: dict, why: str) -> list[dict]:
