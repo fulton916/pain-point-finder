@@ -89,7 +89,7 @@ class FakeInternet:
         raise AssertionError(f"unexpected request to {url}")
 
 
-def test_config() -> dict:
+def make_config() -> dict:
     cfg = copy.deepcopy(load_config())
     cfg["paths"]["store"] = ":memory:"
     cfg["youtube"]["delay_seconds"] = 0
@@ -99,7 +99,7 @@ def test_config() -> dict:
 
 def run_cli(argv: list[str]) -> tuple[int, str, str]:
     """Run `python ppf.py <argv>` offline; returns (exit code, stdout, captured log lines)."""
-    cfg = test_config()
+    cfg = make_config()
     collect_youtube._WARNED_NO_KEY = False
     out, logbuf = io.StringIO(), io.StringIO()
     handler = logging.StreamHandler(logbuf)
@@ -171,7 +171,7 @@ class UnitTestSearchListItemWithEntitiesChecksBody(unittest.TestCase):
     def test_search_list_title_with_apostrophe_and_ampersand_entities_reaches_the_body_unescaped(self):
         session = mock.Mock()
         session.get.side_effect = FakeInternet()
-        cfg = test_config()
+        cfg = make_config()
         since = NOW - timedelta(days=365)
         with mock.patch.dict("os.environ", {"YOUTUBE_API_KEY": KEY}), mock.patch("time.sleep"):
             try:
@@ -192,7 +192,7 @@ class UnitTestSearchListItemWithEntitiesChecksBody(unittest.TestCase):
         session = mock.Mock()
         session.get.side_effect = FakeInternet()
         budget = collect_youtube.Budget(600, 1)
-        videos = collect_youtube.fetch_videos(session, test_config(), "best running shoes", None, KEY, budget)
+        videos = collect_youtube.fetch_videos(session, make_config(), "best running shoes", None, KEY, budget)
         self.assertEqual(videos[0]["title"], ISSUE_TITLE_CLEAN)
         self.assertEqual(videos[1]["title"], 'Shoes & Socks: the "best" picks')
         self.assertEqual(videos[1]["channel"], "Run & Review")
