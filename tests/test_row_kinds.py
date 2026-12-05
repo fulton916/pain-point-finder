@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import copy
 import json
+import unittest.mock
 import sys
 import unittest
 from pathlib import Path
@@ -54,6 +55,20 @@ class ModuleKindTests(unittest.TestCase):
         want = {"hn": "discussion", "se": "question", "gr": "adoption"}
         for short, mod in ppf.SOURCES.items():
             self.assertEqual(mod.KIND, want.get(short, "complaint"), short)
+
+    def test_unknown_kind_is_refused(self):
+        class Bad:
+            SOURCE, KIND = "badsource", "complaints"
+        ppf.SOURCES["bad"] = Bad
+        try:
+            with self.assertRaises(RuntimeError):
+                ppf.source_kinds()
+        finally:
+            ppf.SOURCES.pop("bad")
+
+    def test_limit_below_one_is_refused(self):
+        with self.assertRaises(SystemExit), unittest.mock.patch("sys.stderr"):
+            ppf.build_parser().parse_args(["search", "x", "--limit", "0"])
 
     def test_source_kinds_maps_source_names(self):
         self.assertEqual(ppf.source_kinds()["github_repos"], "adoption")
@@ -124,12 +139,18 @@ class RankKindTests(unittest.TestCase):
         rows = self.rank([rec("somewhere", "https://x.example/1", "A thing", 1)])
         self.assertEqual(rows[0]["kind"], "complaint")
 
-    def test_merged_row_takes_its_best_records_kind(self):
+    def test_merged_row_takes_the_first_kind_in_block_order(self):
         title = "Export to CSV drops every second row of data"
         rows = self.rank([rec("hackernews", "https://news.ycombinator.com/item?id=7", title, 400),
                           rec("github", "https://github.com/o/r/issues/7", title, 1)])
         self.assertEqual(len(rows), 1)
-        self.assertEqual(rows[0]["kind"], "discussion")
+        self.assertEqual(rows[0]["sources"], "github;hackernews")
+        self.assertEqual(rows[0]["kind"], "complaint")
+
+    def test_undated_adoption_row_keeps_the_missing_date_weight(self):
+        dated = self.rank([repo("x/a", 500, "2026-11-01T00:00:00+00:00")])[0]
+        undated = self.rank([rec("github_repos", "https://github.com/x/b", "x/b", 500, created="")])[0]
+        self.assertAlmostEqual(undated["final_score"], dated["final_score"] * S["missing_date_weight"], places=4)
 
 
 class SweepUnchangedTests(unittest.TestCase):

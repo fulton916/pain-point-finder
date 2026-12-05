@@ -120,7 +120,7 @@ class Group:
     norm_title: str = ""
     sources: set[str] = field(default_factory=set)
     unique_title: bool = True  # its title appears once in each of its sources (issue #44)
-    kind: str | None = None    # search mode (issue #67): its best record's kind; None in sweep mode
+    kind: str | None = None    # search mode (issue #67): see rank(); None in sweep mode
 
 
 def drop_by_title(records: list[dict], patterns: list[re.Pattern], merge_log: list[dict]) -> list[dict]:
@@ -385,9 +385,10 @@ def score_group(g: Group, scoring: dict, as_of: datetime, mode: str = "sweep") -
     kind = g.kind
 
     half_life = float(scoring["recency_half_life_months"])
-    if kind == "adoption":
+    if kind == "adoption" and months is not None:
         # Stars count people who use a tool, and a finished tool needs no pushes: a 67k-star repository
         # pushed 14 months ago is not weaker evidence than a 26k-star one pushed last week (issue #67).
+        # An undated row still gets missing_date_weight below.
         recency = 1.0
     else:
         recency = 0.5 ** (months / half_life) if months is not None else float(scoring["missing_date_weight"])
@@ -511,11 +512,12 @@ def rank(records: list[dict], scoring: dict, as_of: datetime | None = None, mode
     else:
         kinds = None  # sweep output is unchanged (issue #67)
     for g in groups if kinds is not None else ():
-        # The row takes its best record's kind (the record that gives its title, link and score), so a
-        # Hacker News story merged with a GitHub issue of the same title is a discussion when the story
-        # leads. A source missing from the map counts as complaint, the kind every row had before #67.
-        best = best_member(g.members)
-        g.kind = kinds.get(best["source"], "complaint")
+        # A row merged from several sources takes the first of their kinds in block order (common.KINDS):
+        # a GitHub issue merged with a Hacker News story of the same title stays a complaint. Choosing by
+        # the best record would compare raw scores in different units (points against reactions) whenever
+        # both records top their own source. A source missing from the map counts as complaint, the kind
+        # every row had before #67.
+        g.kind = min((kinds.get(m["source"], "complaint") for m in g.members), key=kind_index)
     rows = [score_group(g, scoring, as_of, mode) for g in groups]
     # Sort on the exact score, then round for output. Rows older than about 15 years (IdeaExchange ideas
     # from 2006) score under 0.00005; rounding first tied them all at 0.0 and ranked them by title (issue #31).

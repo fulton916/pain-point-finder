@@ -89,9 +89,14 @@ COMMENT_UNITS = {"stackexchange": "answers", "bluesky": "replies", "youtube": "r
 
 
 def source_kinds() -> dict[str, str]:
-    """Source name (e.g. github_repos) -> the kind its module declares (e.g. adoption)."""
+    """Source name (e.g. github_repos) -> the kind its module declares (e.g. adoption). A KIND that is
+    not in common.KINDS is a typo and stops the search, since its rows would fall outside every block."""
     # A module without KIND (a test double) counts as complaint, the kind every row had before issue #67.
-    return {mod.SOURCE: getattr(mod, "KIND", "complaint") for mod in SOURCES.values()}
+    kinds = {mod.SOURCE: getattr(mod, "KIND", "complaint") for mod in SOURCES.values()}
+    bad = {name: kind for name, kind in kinds.items() if kind not in common.KINDS}
+    if bad:
+        raise RuntimeError(f"unknown KIND {bad}; each source module's KIND must be one of {', '.join(common.KINDS)}")
+    return kinds
 
 
 def parse_sources(text: str) -> list[str]:
@@ -589,7 +594,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--format", choices=["md", "json", "compact"], default="md",
                    help="md: readable markdown with a snippet per row; json: for programs; compact: one line per row "
                         "(Label | source | score | date | status | title | url), no snippet, for a Claude caller")
-    s.add_argument("--limit", type=int, help="rows to print per kind block (default from config.yaml)")
+    s.add_argument("--limit", type=positive_int, help="rows to print per kind block (default from config.yaml)")
     s.add_argument("--refresh", action="store_true", help="ignore the cache and fetch again")
     s.add_argument("--trend", action="store_true", help="add one header line per source with its record count per "
                    "half-year inside the window (2024H2 12, 2025H1 31, ...); meta.trend in JSON")
