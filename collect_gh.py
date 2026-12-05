@@ -152,8 +152,13 @@ def items_to_records(items: list[dict], fetched_at: str, body_max_chars: int) ->
 
 
 def search(session: requests.Session, cfg: dict, query: str, since: datetime, **options) -> list[dict]:
-    """One question in, validated records out. Options: repos (list; empty means all of GitHub)."""
+    """One question in, validated records out. Options: repos (list; empty means all of GitHub); notes
+    (list[str]): when GITHUB_TOKEN is empty, NO_TOKEN is appended, so ppf.py prints it in the header, as
+    collect_gh_repos does. A note also keeps the answer out of the 24-hour cache (the cache does not keep
+    notes), so every unauthenticated search fetches again and its header always says so."""
     gh = cfg["github"]
+    if not env("GITHUB_TOKEN") and options.get("notes") is not None:
+        options["notes"].append(NO_TOKEN + ".")
     repos = options.get("repos")
     if repos is None:
         repos = gh.get("search_repos") or []
