@@ -430,6 +430,9 @@ def rank(records: list[dict], scoring: dict, as_of: datetime | None = None, mode
     if as_of is None:
         # Unparseable fetched_at values are skipped; max() over a datetime and None raises TypeError (#56).
         fetched = [d for d in (parse_date(r.get("fetched_at")) for r in records) if d is not None]
+        if len(fetched) < len(records):
+            log.warning("rank: %d of %d records have an unparseable fetched_at; ignored for the reference time",
+                        len(records) - len(fetched), len(records))
         as_of = max(fetched, default=None) or datetime.now(timezone.utc)
     add_percentiles(records)
     groups = dedupe(records, scoring, merge_log)
