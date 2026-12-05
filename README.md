@@ -299,13 +299,15 @@ For IdeaExchange, make a file `data/ideaexchange.csv` with these columns (the fi
 title,url,points,votes,status,posted_date,comments,substatus
 ```
 
-One idea per line. `votes` is the score: the vote count shown on the idea's own page (roughly 1 vote = 10 points; the site's count is not exactly points / 10). `status` is the main status the site shows (Open, In Development, Delivered, Archived); it drives the ranking through `scoring.status_weights`, where Delivered, Archived and Not Planned count a quarter. `substatus` is the site's second status line (Partial, Not Planned, Complete, Building, Submitted, Never, On Roadmap, Beta Testing); it is printed under the row and never changes the weight. The column may be left out of an older file. Leave a cell empty if the site does not show it. Then run:
+One idea per line. `votes` is the score: the vote count shown on the idea's own page (roughly 1 vote = 10 points; the site's count is not exactly points / 10). `status` is the main status the site shows (Open, In Development, Delivered, Archived); it drives the ranking through `scoring.status_weights`, where Delivered, Archived and Not Planned count a quarter. `substatus` is the site's second status line (Partial, Not Planned, Complete, Building, Submitted, Never, On Roadmap, Beta Testing); it is printed under the row and never changes the weight. The column may be left out of an older file. Leave a cell empty if the site does not show it.
+
+Search mode (`--sources ie`) reads this file directly on every search, so it works in a fresh clone with no extra step and an edit shows up on the next search. Sweep mode imports it for you (`python ppf.py sweep` runs the importer when the file exists). To import it by hand for sweep mode, run:
 
 ```powershell
 python import_ideaexchange.py
 ```
 
-This also makes the `ie` source available to search mode. The `--since` window is not applied to IdeaExchange rows, and the result header says so: the CSV has posted dates only (2006 to 2016 for the ideas in it) and an open idea keeps gathering votes for years. A query word equal to the config `topic` (Salesforce) is skipped for this source, because every idea in the file is about it. To see what the importer does without real data, run it on the made-up sample. The sample writes to a separate file that is never ranked:
+The `--since` window is not applied to IdeaExchange rows, and the result header says so: the CSV has posted dates only (2006 to 2016 for the ideas in it) and an open idea keeps gathering votes for years. A query word equal to the config `topic` (Salesforce) is skipped for this source, because every idea in the file is about it. To see what the importer does without real data, run it on the made-up sample. The sample writes to a separate file that is never ranked:
 
 ```powershell
 python import_ideaexchange.py --sample
@@ -363,7 +365,7 @@ collect_reddit.py        Reddit collector and search source, via the Arctic Shif
 collect_bluesky.py       Bluesky collector and search source, via the public Bluesky API (no key)
 collect_youtube.py       YouTube comments collector and search source, via YouTube Data API v3 (free key)
 collect_appstore.py      App Store customer reviews collector and search source, via Apple's public iTunes Search API and review feed (no key)
-import_ideaexchange.py   IdeaExchange CSV importer and local search source
+import_ideaexchange.py   IdeaExchange: local search straight from the CSV, and the CSV importer for sweep mode
 merge_and_score.py       dedupe, normalize, weight, label, write ranked.csv
 docs/skill/SKILL.md      the Claude skill (copy to ~/.claude/skills/pain-point-finder/)
 tests/                   unit tests for the scorer, the collectors, the store and the CLI

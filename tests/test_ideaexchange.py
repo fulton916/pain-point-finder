@@ -28,18 +28,28 @@ def idea(url, title, votes, created="2007-04-19", status="Open", body=""):
     )
 
 
+def write_csv(path, rows):
+    """rows: (title, url, points, votes, status, posted_date, comments, substatus)"""
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(ie.REQUIRED_COLUMNS + ie.OPTIONAL_COLUMNS)
+        w.writerows(rows)
+
+
 class SearchTests(unittest.TestCase):
-    """search() reads data/raw/ideaexchange.jsonl under cfg paths.raw_dir; an absolute raw_dir keeps the test
-    away from the real file."""
+    """search() reads the CSV at cfg ideaexchange.csv_path (issue #47); an absolute path keeps the test away
+    from the real file, and raw_dir points at an empty folder so no JSONL exists."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.cfg = {"paths": {"raw_dir": self.tmp.name}, "topic": "Salesforce"}
-        write_jsonl(str(Path(self.tmp.name) / "ideaexchange.jsonl"), [
-            idea("https://ideas.example.com/1", "Schedule Reports as Attachments", 9376, created="2009-01-08", status="Delivered"),
-            idea("https://ideas.example.com/2", "Increase the limit on the number of reports", 9608, created="2015-03-05",
-                 status="In Development"),
-            idea("https://ideas.example.com/3", "Inline Editing for Related Lists", 9060, created="2007-10-05"),
+        self.csv_path = Path(self.tmp.name) / "ideaexchange.csv"
+        self.cfg = {"paths": {"raw_dir": str(Path(self.tmp.name) / "raw")}, "topic": "Salesforce",
+                    "ideaexchange": {"csv_path": str(self.csv_path)}}
+        write_csv(self.csv_path, [
+            ("Schedule Reports as Attachments", "https://ideas.example.com/1", "93080", "9376", "Delivered", "2009-01-08", "", ""),
+            ("Increase the limit on the number of reports", "https://ideas.example.com/2", "95040", "9608", "In Development",
+             "2015-03-05", "", "Building"),
+            ("Inline Editing for Related Lists", "https://ideas.example.com/3", "90380", "9060", "Open", "2007-10-05", "", ""),
         ])
 
     def tearDown(self):
@@ -63,13 +73,77 @@ class SearchTests(unittest.TestCase):
         self.assertEqual(ie.search(None, self.cfg, "reports attachments", SINCE_2024)[0]["score"], 9376)
         self.assertEqual(ie.search(None, self.cfg, "reports nowhere", SINCE_2024), [])
 
-    def test_missing_file_returns_nothing_and_says_why_in_notes_not_info(self):
+    def test_missing_jsonl_is_fine_rows_come_from_the_csv(self):
+        """Issue #47: a fresh clone has no data/raw/ideaexchange.jsonl; search still answers, writes no file."""
+        self.assertFalse((Path(self.tmp.name) / "raw" / "ideaexchange.jsonl").exists())
+        notes: list[str] = []
+        rows = ie.search(None, self.cfg, "reports", SINCE_2024, notes=notes)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(notes, [])
+        self.assertEqual(rows[0]["source"], "ideaexchange")
+        self.assertEqual(rows[0]["body"], "points: 95040; sub-status: Building")
+        self.assertEqual(rows[0]["status"], "In Development")
+        self.assertFalse((Path(self.tmp.name) / "raw").exists())
+
+    def test_a_stale_jsonl_is_ignored(self):
+        """An old imported file must never answer instead of the CSV."""
+        raw = Path(self.tmp.name) / "raw"
+        raw.mkdir()
+        write_jsonl(str(raw / "ideaexchange.jsonl"), [idea("https://ideas.example.com/9", "Old reports row", 1)])
+        self.assertEqual([r["url"] for r in ie.search(None, self.cfg, "reports", SINCE_2024)],
+                         ["https://ideas.example.com/2", "https://ideas.example.com/1"])
+
+    def test_an_edit_to_the_csv_shows_up_on_the_next_search(self):
+        self.assertEqual(len(ie.search(None, self.cfg, "dashboards", SINCE_2024)), 0)
+        write_csv(self.csv_path, [("Dynamic Dashboards for everyone", "https://ideas.example.com/7", "", "500", "Open",
+                                   "2008-01-01", "", "")])
+        rows = ie.search(None, self.cfg, "dashboards", SINCE_2024)
+        self.assertEqual([r["score"] for r in rows], [500])
+
+    def test_ppf_never_serves_ie_from_the_cache_so_an_edit_shows_on_the_next_search(self):
+        """Issue #47: a plain search (no --refresh) within cache_hours still reads the CSV again."""
+        from common import load_config
+        from store import Store
+        cfg = load_config()
+        cfg["paths"]["raw_dir"] = self.cfg["paths"]["raw_dir"]
+        cfg["ideaexchange"]["csv_path"] = str(self.csv_path)
+        self.assertTrue(ie.LOCAL)
+        store = Store(":memory:")
+        try:
+            def run():
+                return ppf.run_search(cfg, "dashboards", ["ie"], "24m", refresh=False, limit=30, repos=None, title_only=None,
+                                      store=store, session=object())
+            first = run()
+            self.assertEqual(first["rows"], [])
+            write_csv(self.csv_path, [("Dynamic Dashboards for everyone", "https://ideas.example.com/7", "", "500",
+                                       "Open", "2008-01-01", "", "")])
+            second = run()
+            self.assertEqual([r["best_url"] for r in second["rows"]], ["https://ideas.example.com/7"])
+            self.assertFalse(second["meta"]["per_source"]["ideaexchange"]["from_cache"])
+        finally:
+            store.close()
+
+    def test_missing_csv_returns_nothing_and_says_why_in_notes_not_info(self):
         info: list[str] = []
         notes: list[str] = []
-        cfg = {"paths": {"raw_dir": str(Path(self.tmp.name) / "none")}, "topic": "Salesforce"}
+        cfg = dict(self.cfg, ideaexchange={"csv_path": "data/none.csv"})
         self.assertEqual(ie.search(None, cfg, "reports", SINCE_2024, info=info, notes=notes), [])
         self.assertEqual(info, [])
-        self.assertEqual(notes, ["ideaexchange skipped: ideaexchange.jsonl not found; run import_ideaexchange.py first."])
+        self.assertEqual(notes, ["ideaexchange skipped: data/none.csv not found; make it by hand (see README)."])
+
+    def test_csv_missing_a_column_is_a_note_not_a_crash(self):
+        with open(self.csv_path, "w", encoding="utf-8", newline="") as f:
+            f.write("title,url\nA reports idea,https://ideas.example.com/1\n")
+        notes: list[str] = []
+        self.assertEqual(ie.search(None, self.cfg, "reports", SINCE_2024, notes=notes), [])
+        self.assertEqual(len(notes), 1)
+        self.assertIn("missing columns", notes[0])
+
+    def test_import_csv_still_stops_on_a_missing_column(self):
+        with open(self.csv_path, "w", encoding="utf-8", newline="") as f:
+            f.write("title,url\n")
+        with self.assertRaises(SystemExit):
+            ie.import_csv(self.csv_path, str(Path(self.tmp.name) / "out.jsonl"))
 
 
 class SubstatusTests(unittest.TestCase):
