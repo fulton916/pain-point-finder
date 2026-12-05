@@ -1,0 +1,170 @@
+# Copyright (c) 2026 Sean R Fulton. All rights reserved. No permission is granted to use, copy, modify,
+# or distribute this software without written permission.
+
+"""GitHub repositories source, via the REST search API, stars as the score (issue #62).
+
+One way in:
+    search(session, cfg, query, since)   one question across all of GitHub, returns records
+                                         (used by ppf.py search). No sweep mode.
+
+The issues source (`gh`) cannot see the free tools, skill packs and curated lists people actually use:
+those are repositories, and their stars are the signal. Each page is one
+GET https://api.github.com/search/repositories?q=<words> pushed:>=<since>&sort=stars&order=desc&per_page=100,
+up to `github_repos.max_pages` (1) pages.
+
+What the default search matches, checked live 2026-12-05: the repository's name, description and topics,
+not its README ("design skill claude" found 6,492 repositories, 6,654 with in:name,description,topics and
+389,471 once readme was added). Forks are left out unless the query says fork:true (39,341 with it).
+
+Record: title = owner/name, url = html_url, body = the description plus "Language: X. Topics: a, b." when
+GitHub gives them, score = stargazers_count, comments empty (open issues are not comments), views empty,
+created_at = created_at, last_activity = pushed_at, status = `archived` for an archived repository, else
+empty (scoring.status_weights has Archived: 0.25, matched ignoring case).
+
+Token: the same GITHUB_TOKEN as `gh`. Without one the source runs unauthenticated (10 searches a minute
+instead of 30) and says so in the header, with the sentence collect_gh logs. Repository search shares
+GitHub's search budget with `gh`, so one question costs one request by default.
+"""
+
+from __future__ import annotations
+
+import time
+from datetime import datetime, timezone
+
+import requests
+
+import collect_gh
+from common import env, get_json, log, make_record, now_iso, validate_record
+
+SOURCE = "github_repos"
+DEFAULT_ENDPOINT = "https://api.github.com/search/repositories"
+MAX_QUERY_CHARS = 256
+# Printed with every result that includes this source (ppf.py: header and meta.attribution).
+ATTRIBUTION = ("GitHub repositories (gr): stars count people who starred a repository, evidence of interest "
+               "or use, not of a problem.")
+
+
+def window_start(since: datetime) -> str:
+    """The window's first day as GitHub reads it: a UTC date (a naive datetime is taken as UTC)."""
+    if since.tzinfo is not None:
+        since = since.astimezone(timezone.utc)
+    return since.date().isoformat()
+
+
+def build_search_query(query: str, since: datetime | None) -> str:
+    """The question's words (GitHub matches them in name, description and topics) plus pushed:>=<since>.
+    Raises when over GitHub's 256-character limit."""
+    words = " ".join(query.replace('"', " ").split())
+    if not words:
+        raise ValueError("github_repos: the question has no words")
+    q = words
+    if since is not None:
+        q += f" pushed:>={window_start(since)}"
+    if len(q) > MAX_QUERY_CHARS:
+        raise ValueError(f"GitHub repository query is {len(q)} characters, limit is {MAX_QUERY_CHARS}. "
+                         "Shorten the question.")
+    return q
+
+
+def headers() -> dict[str, str]:
+    h = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": collect_gh.API_VERSION}
+    token = env("GITHUB_TOKEN")
+    if token:
+        h["Authorization"] = f"Bearer {token}"
+    return h
+
+
+def fetch_items(session: requests.Session, cfg: dict, q: str, label: str) -> list[dict]:
+    gr = cfg.get("github_repos") or {}
+    endpoint = gr.get("endpoint", DEFAULT_ENDPOINT)
+    max_pages = int(gr.get("max_pages", 1))
+    per_page = int(gr.get("per_page", 100))
+    items: list[dict] = []
+    data: dict = {}
+    for page in range(1, max_pages + 1):
+        params = {"q": q, "sort": "stars", "order": "desc", "per_page": per_page, "page": page}
+        data, _ = get_json(session, endpoint, params=params, headers=headers())
+        page_items = [i for i in (data.get("items") or []) if isinstance(i, dict)]
+        items.extend(page_items)
+        total = data.get("total_count", 0)
+        log.info("github_repos %s page %d: %d repositories (total reported %s)", label, page, len(page_items), total)
+        if not page_items or len(items) >= (total or 0):
+            break
+        if page < max_pages:
+            time.sleep(float(gr.get("delay_seconds", 2.5)))
+    if data.get("incomplete_results"):
+        log.warning("github_repos %s: incomplete results reported (search timed out server side)", label)
+    return items
+
+
+def describe(item: dict, body_max_chars: int) -> str:
+    """The description, then the language and topics when GitHub gives them. Nothing is guessed."""
+    facts = []
+    if item.get("language"):
+        facts.append(f"Language: {item['language']}.")
+    topics = [str(t) for t in (item.get("topics") or []) if t]
+    if topics:
+        facts.append(f"Topics: {', '.join(topics)}.")
+    desc = " ".join(str(item.get("description") or "").split())
+    parts = [p for p in (desc, " ".join(facts)) if p]
+    # " · " keeps a description without a closing period apart from the facts after it.
+    return " · ".join(parts)[:body_max_chars]
+
+
+def to_record(item: dict, fetched_at: str, body_max_chars: int) -> dict:
+    return make_record(
+        source=SOURCE,
+        url=item.get("html_url") or "",
+        title=item.get("full_name") or "",
+        body=describe(item, body_max_chars),
+        score=item.get("stargazers_count"),
+        comments="",  # open issues are not comments
+        views="",     # GitHub shows traffic only to a repository's owners
+        created_at=item.get("created_at") or "",
+        last_activity=item.get("pushed_at") or "",
+        status="archived" if item.get("archived") else "",
+        fetched_at=fetched_at,
+    )
+
+
+def items_to_records(items: list[dict], fetched_at: str, body_max_chars: int, keep_forks: bool = False) -> list[dict]:
+    """Drop forks unless keep_forks (a safety net: the search leaves them out already unless the question says
+    fork:true or fork:only), validate, dedupe by URL, most stars first."""
+    records = []
+    bad = 0
+    for item in items:
+        if item.get("fork") and not keep_forks:
+            continue
+        rec = to_record(item, fetched_at, body_max_chars)
+        problems = validate_record(rec)
+        if problems:
+            bad += 1
+            log.warning("skipping invalid record %s: %s", rec.get("url"), problems)
+            continue
+        records.append(rec)
+    if bad:
+        log.warning("github_repos: %d invalid items skipped", bad)
+    by_url = {r["url"]: r for r in records}
+    return sorted(by_url.values(), key=lambda r: (-(r["score"] or 0), r["url"]))
+
+
+def search(session: requests.Session, cfg: dict, query: str, since: datetime, **options) -> list[dict]:
+    """One question in, validated records out. Options: notes (list[str]): when GITHUB_TOKEN is empty, the
+    sentence saying the source ran unauthenticated is appended, so ppf.py prints it in the header. A note
+    also keeps the answer out of the 24-hour cache (the cache does not keep notes), so every unauthenticated
+    search fetches again (one request) and its header always says so. Other options belong to other sources."""
+    gr = cfg.get("github_repos") or {}
+    if not env("GITHUB_TOKEN"):
+        log.warning("github_repos: %s", collect_gh.NO_TOKEN)
+        if options.get("notes") is not None:
+            options["notes"].append(collect_gh.NO_TOKEN + ".")
+    q = build_search_query(query, since)
+    items = fetch_items(session, cfg, q, repr(query))
+    keep_forks = any(t in q.lower() for t in ("fork:true", "fork:only"))
+    records = items_to_records(items, now_iso(), int(gr.get("body_max_chars", 500)), keep_forks)
+    if since is not None:
+        # A safety net: the query already says pushed:>=, so GitHub should never send an older repository.
+        floor = window_start(since)
+        records = [r for r in records if not r["last_activity"] or r["last_activity"][:10] >= floor]
+    log.info("github_repos %r: %d records (since %s)", query, len(records), window_start(since) if since else "any date")
+    return records

@@ -124,7 +124,7 @@ class AllSourcesTests(DoctorBase):
         for short, line in lines.items():
             self.assertIn(" | OK | ", line, line)
             self.assertRegex(line, r"\| \d+ ms$")
-        self.assertIn("9 sources, 9 OK, 0 FAIL, 0 SKIP", text)
+        self.assertIn("10 sources, 10 OK, 0 FAIL, 0 SKIP", text)  # 10 since gr (issue #62)
         self.assertIn(doctor.COLUMNS, text)
         for secret in ALL_KEYS.values():
             self.assertNotIn(secret, text)
@@ -162,7 +162,7 @@ class AllSourcesTests(DoctorBase):
         # GitHub: the free rate-limit endpoint, never a search.
         self.assertFalse(session.urls("search/issues"))
         self.assertFalse(session.urls("graphql"))
-        self.assertEqual(len(session.urls("/rate_limit")), 2)
+        self.assertEqual(len(session.urls("/rate_limit")), 3)  # gh, gd and gr (issue #62)
         # Bluesky: one try on each host.
         self.assertEqual(len(session.urls("public.api.bsky.app")), 1)
         self.assertEqual(len([c for c in session.calls if c[0].startswith("https://api.bsky.app")]), 1)
@@ -202,14 +202,14 @@ class BadKeyTests(DoctorBase):
         self.assertNotIn("bad-key-123", text)
         for short in set(ppf.SOURCES) - {"yt"}:
             self.assertIn(" | OK | ", lines[short], short)
-        self.assertIn("8 OK, 1 FAIL", text)
+        self.assertIn("9 OK, 1 FAIL", text)
 
-    def test_bad_github_token_fails_both_github_sources(self):
+    def test_bad_github_token_fails_all_github_sources(self):
         bad = {"api.github.com/rate_limit": lambda p: response(401, {"message": "Bad credentials"})}
-        rc, text, _ = self.run_doctor(["--sources", "gh,gd"], routes=bad)
+        rc, text, _ = self.run_doctor(["--sources", "gh,gd,gr"], routes=bad)
         lines = self.lines(text)
         self.assertEqual(rc, 1)
-        for short in ("gh", "gd"):
+        for short in ("gh", "gd", "gr"):
             self.assertIn("FAIL", lines[short])
             self.assertIn("HTTP 401 Unauthorized: Bad credentials (GITHUB_TOKEN in .env is wrong or expired)", lines[short])
         self.assertNotIn(GH_TOKEN, text)

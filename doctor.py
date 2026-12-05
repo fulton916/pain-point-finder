@@ -16,6 +16,7 @@ What each check costs, against the limits in CLAUDE.md:
   hn  one Algolia search, one hit             (10,000 requests/hour)
   gh  GET /rate_limit                          (free: GitHub does not count it)
   gd  GET /rate_limit, the graphql budget      (free; GitHub Discussions needs the token)
+  gr  GET /rate_limit, as gh                   (free; repository search shares gh's search budget)
   se  the --check-key request, one question    (1 of 10,000 a day, 300 without a key)
   ie  reads data/ideaexchange.csv              (no network)
   rd  one archive listing, no keyword, 1 post  (a keyword search can be refused for cost, issue #45)
@@ -197,6 +198,7 @@ CHECKS = {
     "hackernews": (lambda cfg: "Algolia search, 1 hit", check_hn),
     "github": (lambda cfg: "GitHub /rate_limit (free)", check_gh),
     "github_discussions": (lambda cfg: "GitHub /rate_limit (free), graphql budget", check_gd),
+    "github_repos": (lambda cfg: "GitHub /rate_limit (free), search budget shared with gh", check_gh),
     "stackexchange": (lambda cfg: f"the --check-key request (1 question from {cfg['stackexchange']['site']})", check_se),
     "ideaexchange": (lambda cfg: f"reads {_ie_path(cfg)} (no network)", check_ie),
     "reddit": (lambda cfg: "Arctic Shift listing, no keyword, 1 post", check_rd),
@@ -227,7 +229,7 @@ def reason(e: BaseException, short: str = "") -> str:
         text = str(e) or type(e).__name__
         status = None
     text = " ".join(text.split())
-    if short in ("gh", "gd") and status == 401:
+    if short in ("gh", "gd", "gr") and status == 401:
         text += " (GITHUB_TOKEN in .env is wrong or expired)"
     elif short == "se" and "bad_parameter" in text:
         text += " (STACKEXCHANGE_KEY in .env is wrong)"
