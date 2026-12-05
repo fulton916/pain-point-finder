@@ -491,6 +491,7 @@ scoring:
                                               # 24-month searches): p50 5, p75 12, p90 27, p95 47, max 159. 51 posts had 20+
                                               # comments, 15 of them under 10 upvotes (lifted to Moderate); 5 had 100+.
                                               # 20 sits near p87, where 10 upvotes sits for the score (about p82).
+                                              # Like the score, the count is as archived, so it can be lower than today's.
     hackernews: {moderate: 50, strong: 150}   # comments. Checked 2026-12-05 on 1,378 stories (points > 10, 24 months) for
                                               # "design", "ai agents", "ui", "chrome extension", "salesforce": p50 18, p75 77,
                                               # p90 175, p95 294. Stories at 50+ points had a median of 75 comments, at 150+ a

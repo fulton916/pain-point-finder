@@ -90,9 +90,16 @@ class LabelFirstOrderTests(unittest.TestCase):
         order = [r["best_url"] for r in rows]
         top_bs = order.index("https://bsky.app/p/5")
         self.assertLess(order.index("https://www.reddit.com/r/x/comments/99"), top_bs)
-        sweep, _ = ms.rank(bs + reddit, S, as_of=AS_OF, mode="sweep")
-        sweep_order = [r["best_url"] for r in sweep]
-        self.assertLess(sweep_order.index("https://bsky.app/p/5"), sweep_order.index("https://www.reddit.com/r/x/comments/99"))
+        # By final score alone (what sweep mode sorts on) the Bluesky post would have been first.
+        by_score = {r["best_url"]: r["final_score"] for r in rows}
+        self.assertGreater(by_score["https://bsky.app/p/5"], by_score["https://www.reddit.com/r/x/comments/99"])
+
+    def test_sweep_order_is_plain_final_score(self):
+        bs = [rec("bluesky", f"https://bsky.app/p/{i}", f"Bluesky post {i}", i) for i in range(1, 6)]
+        reddit = [rd(i, 682 + i * 100, 200) for i in range(1, 10)] + [rd(99, 682, 97)]
+        rows, _ = ms.rank(bs + reddit, S, as_of=AS_OF, mode="sweep")
+        scores = [r["final_score"] for r in rows]
+        self.assertEqual(scores, sorted(scores, reverse=True))
 
     def test_search_rows_sorted_by_label_then_score(self):
         recs = [rd(i, s, c) for i, (s, c) in enumerate([(0, 0), (60, 5), (3, 30), (12, 0), (1, 1), (200, 300)])]
