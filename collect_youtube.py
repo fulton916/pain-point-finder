@@ -76,8 +76,10 @@ from common import (
 )
 
 SOURCE = "youtube"
-# What a row from this source is evidence of (issue #67): one of common.KINDS.
-KIND = "complaint"
+# What a row from this source is evidence of (issue #67): one of common.KINDS. Discussion:
+# a comment under a video is talk about the video, often praise, jokes or
+# promotion, not a report of a problem (issue #74).
+KIND = "discussion"
 ATTRIBUTION = (
     "YouTube rows come from YouTube API Services and are subject to YouTube's Terms of Service "
     "(https://www.youtube.com/t/terms) and Google's Privacy Policy (https://policies.google.com/privacy). "

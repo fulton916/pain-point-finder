@@ -72,14 +72,19 @@ class TestSearchOrderLabelThenScore(unittest.TestCase):
         return recs
 
     def test_rows_sorted_by_label_then_final_score(self):
-        rows, _ = ms.rank(self.mixed_records(), real_scoring(), as_of=AS_OF, mode="search")
-        labels = [r["evidence_label"] for r in rows]
-        self.assertEqual(labels, sorted(labels, key=ORDER.__getitem__), f"labels out of order: {labels}")
-        self.assertGreater(len(set(labels)), 1, "fixture should produce more than one label")
-        for label in ORDER:
-            scores = [r["final_score"] for r in rows if r["evidence_label"] == label]
-            self.assertEqual(scores, sorted(scores, reverse=True), f"{label} rows not ordered by final score")
-        self.assertEqual([r["rank"] for r in rows], list(range(1, len(rows) + 1)))
+        all_rows, _ = ms.rank(self.mixed_records(), real_scoring(), as_of=AS_OF, mode="search")
+        # Rows are grouped by kind first (issue #67), and Bluesky rows are discussion since issue #74, so the
+        # label-then-score order holds inside each kind's block.
+        for kind in dict.fromkeys(r["kind"] for r in all_rows):
+            rows = [r for r in all_rows if r["kind"] == kind]
+            labels = [r["evidence_label"] for r in rows]
+            self.assertEqual(labels, sorted(labels, key=ORDER.__getitem__), f"labels out of order: {labels}")
+            for label in ORDER:
+                scores = [r["final_score"] for r in rows if r["evidence_label"] == label]
+                self.assertEqual(scores, sorted(scores, reverse=True), f"{label} rows not ordered by final score")
+            self.assertEqual([r["rank"] for r in rows], list(range(1, len(rows) + 1)))
+        self.assertGreater(len({r["evidence_label"] for r in all_rows if r["kind"] == "complaint"}), 1,
+                           "fixture should produce more than one label")
 
     def test_order_is_not_plain_final_score(self):
         # The fixture must be one where the old score-only order differs, or the test above proves nothing.

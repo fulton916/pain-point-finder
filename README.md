@@ -144,10 +144,10 @@ python ppf.py search "flow fault path email" --sources hn,gh,se --since 24m --li
 | Intent | For questions like | Sources | Other changes | Legend: Strong means |
 |---|---|---|---|---|
 | `pain` | "is X a real pain point?" | `hn,gh,se` | none | widely felt |
-| `demand` | "is there demand for X?" | `rd,gd,ie` | none | widely wanted |
-| `supply` | "what do people use for X?", "best free tool for X?" | `gr,rd,hn` | none | widely used (stars) |
+| `demand` | "is there demand for X?" | `rd,gd,ie` (`ie` only when the question has an IdeaExchange topic word) | none | widely wanted |
+| `supply` | "what do people use for X?", "best free tool for X?" | `gr,rd,hn` | keeps `Show HN:` and `Launch HN:` posts | widely used (stars) |
 | `howto` | "how do people usually do X?" | `se,rd,yt` | `answered` is not weighed down (weight 1.0 instead of 0.5) | a common question |
-| `compare` | "X vs Y?", "alternatives to X?" | `rd,gr,yt` | none | widely discussed or used |
+| `compare` | "X vs Y?", "alternatives to X?" | `rd,gr,yt` | keeps `Show HN:` and `Launch HN:` posts | widely discussed or used |
 | `product` | "what do users say about X?" | `as,gh,gd,rd` | none (add `--apps` or `--repos`) | many of its users say it |
 | `trend` | "is interest in X growing?" | none of its own: the other intents' sources, else `hn,gh,se` | turns on `--trend` | counts, not labels |
 
@@ -156,6 +156,11 @@ python ppf.py search "dashboard design skill" --intent supply,howto --format com
 ```
 
 Several intents ask the union of their sources, in the order named, and apply every intent's weight changes. The header gets one line, `Intent: supply, howto. supply: Strong = widely used (...). howto: Strong = a common question; ...`, and JSON `meta` gets `intents`, `legend` and `status_weights_changed`. `--sources` replaces the sources but keeps the rest. Without `--intent` nothing changes: `default_sources`, no legend line, the same output as before. The starting sources follow the 2026-12-05 evaluation, cut to the sources that exist today; `pain` uses `hn,gh,se` (not `hn,gh,se,rd`) so that `--intent pain` asks what a plain search asks.
+
+Two intent rules cut noise (issue #74):
+
+- **IdeaExchange only for its topic.** The IdeaExchange CSV holds Salesforce ideas only, so when `ie` comes from an intent (today `demand`) it is asked only when the question has one of the words in `ideaexchange.match_words` in `config.yaml` (whole words, ignoring case: `salesforce`, `sfdc`, `apex`, `soql`, `lwc`, `trailhead`). Otherwise the header says `ideaexchange skipped: no IdeaExchange topic word in the question (ideaexchange.match_words); pass --sources ie to ask it anyway.` A `--sources ie` you type always runs. The list is data: change it in `config.yaml`, not in the code.
+- **Show HN posts for supply and compare.** `scoring.drop_title_patterns` removes `Show HN:` and `Launch HN:` posts, because for a pain question a launch is not a complaint. For `supply` and `compare` a launch is evidence of what exists, so those intents keep them (`keep_title_patterns` in their presets). A plain search and every other intent still drop them.
 
 The sources are asked all at once, one thread each, so a question takes about as long as its slowest source (the Reddit archive, a minute or two with retries) instead of the sum. Each collector keeps its own delays and retries, so this breaks no rate limit. The header lists the sources in the order you gave them, whichever answered first, and the local store is written after every source has answered.
 
@@ -289,10 +294,14 @@ Every row has a kind, set by the source it came from, because the numbers mean d
 
 | Kind | Heading | Sources | What the score counts |
 |---|---|---|---|
-| `complaint` | What people complain about or ask for | `gh`, `gd`, `ie`, `as`, `rd`, `bs`, `yt` | people who share a problem or want a change |
+| `complaint` | What people complain about or ask for | `gh`, `gd`, `ie`, `as`, `rd` | people who share a problem or want a change |
 | `question` | What people ask how to do | `se` | people asking how to do something |
 | `adoption` | What people use | `gr` | people who use or watch a tool (stars) |
-| `discussion` | What people discuss | `hn` | attention a story got (points, comments) |
+| `discussion` | What people discuss | `hn`, `bs`, `yt` | attention a story, post or comment got (points, likes, comments) |
+
+YouTube comments and Bluesky posts are `discussion`, not `complaint` (issue #74): many are praise, jokes, news or promotion, not reports of a problem.
+
+**Repeated text.** Inside one YouTube or Bluesky result (`scoring.repeated_text_sources`), rows whose text is the same comment posted again fold into one row: the first 200 characters must match after the video label in brackets and links are removed, case is ignored and spaces are squeezed, and the text must be 40 characters or longer. The row with the most likes is kept, its status reads `repeated (N)` (N rows in all) and its label is never above Anecdotal (unless the same item also came from another source), because one text posted many times is one voice, often promotion. The header counts them (`3 merges, 0 dropped, 4 repeated`), JSON `meta` has `repeated` and `repeated_log`, and every other source keeps every row with its own URL.
 
 Adoption rows get no recency decay: stars do not fade, and a finished tool needs no pushes, so a 67k-star repository pushed 14 months ago ranks above a 26k-star one pushed last week. Instead a repository not pushed for 24 months or more (`scoring.adoption_stale_months`) shows the status `stale`; an archived one keeps `archived`. A row found in sources of two kinds takes the first of them in the order above (a GitHub issue merged with a Hacker News story stays a complaint). Sweep mode has no kinds.
 
@@ -311,6 +320,8 @@ New-Item -ItemType Directory -Force "$HOME\.claude\skills\pain-point-finder" | O
 Then any Claude Code session can run a search when a question needs real user evidence. When `docs/skill/SKILL.md` changes, run the copy again.
 
 ## 4. Sweep mode: scan a whole topic
+
+**Sweep mode is legacy (frozen 2026-12-06):** it is kept working, but it gets no new work, and new sources get no sweep path. Use search mode for new questions.
 
 Sweep mode runs every keyword and repo in `config.yaml`, writes one JSONL file per source to `data/raw/`, and ranks everything into `data/output/ranked.csv`. One command runs it all:
 

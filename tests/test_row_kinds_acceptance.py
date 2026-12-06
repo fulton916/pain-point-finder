@@ -33,7 +33,7 @@ from store import Store  # noqa: E402
 
 NOW = datetime.now(timezone.utc).replace(microsecond=0)
 EXPECTED_KINDS = {"gh": "complaint", "gd": "complaint", "ie": "complaint", "as": "complaint", "rd": "complaint",
-                  "bs": "complaint", "yt": "complaint", "se": "question", "gr": "adoption", "hn": "discussion"}
+                  "bs": "discussion", "yt": "discussion", "se": "question", "gr": "adoption", "hn": "discussion"}
 KIND_ORDER = ["complaint", "question", "adoption", "discussion"]
 INSTALLED_SKILL = Path.home() / ".claude" / "skills" / "pain-point-finder" / "SKILL.md"
 

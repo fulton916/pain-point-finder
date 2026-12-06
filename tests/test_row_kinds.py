@@ -52,7 +52,7 @@ class ModuleKindTests(unittest.TestCase):
                 self.assertIn(mod.KIND, common.KINDS)
 
     def test_assignments_match_the_issue(self):
-        want = {"hn": "discussion", "se": "question", "gr": "adoption"}
+        want = {"hn": "discussion", "se": "question", "gr": "adoption", "yt": "discussion", "bs": "discussion"}  # yt, bs: #74
         for short, mod in ppf.SOURCES.items():
             self.assertEqual(mod.KIND, want.get(short, "complaint"), short)
 

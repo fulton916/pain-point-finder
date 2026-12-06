@@ -128,7 +128,8 @@ class DefaultWindowReturnsRowsAndHeaderSaysNotDateFiltered(unittest.TestCase):
         self.assertEqual(args[1], "salesforce reports")
         self.assertEqual(args[2], ["ie"])
         self.assertEqual(args[3], "24m")  # no --since given: the config default window
-        self.assertEqual(kwargs, {"site": None, "subreddits": None, "apps": None, "trend": False, "intent": None})
+        self.assertEqual(kwargs, {"site": None, "subreddits": None, "apps": None, "trend": False, "intent": None,
+                                  "skipped": []})
 
     def test_real_checked_in_csv_answers_salesforce_reports_with_rows_and_the_header_sentence(self):
         cfg = load_config()  # the real data/ideaexchange.csv (tracked, so this runs in CI too)

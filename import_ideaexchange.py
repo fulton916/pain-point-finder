@@ -44,6 +44,10 @@ KIND = "complaint"
 # ppf.py never serves a LOCAL source from its 24-hour cache: reading the CSV is free, and an edit to it must
 # show up on the next search (issue #47).
 LOCAL = True
+# Issue #74: the CSV holds one topic's ideas, so when ie comes from an --intent preset it is asked only if the
+# question has a word from config.yaml ideaexchange.match_words (ppf.fits_question); --sources ie always asks.
+MATCH_WORDS_SECTION = "ideaexchange"
+MATCH_WORDS_LABEL = "IdeaExchange"
 REQUIRED_COLUMNS = ["title", "url", "points", "votes", "status", "posted_date", "comments"]
 OPTIONAL_COLUMNS = ["substatus"]
 # Printed in the search header (issue #31): the CSV has a posted date only (2006 to 2016 for the
