@@ -114,6 +114,83 @@ def parse_sources(text: str) -> list[str]:
     return names
 
 
+INTENT_KEYS = {"sources", "status_weights", "trend", "legend"}
+
+
+def resolve_intents(cfg: dict, text: str | None) -> dict | None:
+    """`--intent pain,supply` -> {"names", "sources", "status_weights", "trend", "legend"} from the presets in
+    config.yaml search.intents (issue #68). None when no --intent was given, so a plain search stays as it was.
+    Sources are the union in the order named; status_weights merge (a later intent wins on the same status,
+    keys lower-cased); trend is on if any intent turns it on; legend is one line per intent.
+    A name not in search.intents, or a preset that is malformed, raises ValueError (exit code 2)."""
+    if text is None:
+        return None
+    presets = (cfg.get("search") or {}).get("intents") or {}
+    choices = ", ".join(presets) or "(none: config.yaml has no search.intents)"
+    names: list[str] = []
+    for part in text.split(","):
+        name = part.strip().lower()
+        if not name:
+            continue
+        if name not in presets:
+            raise ValueError(f"unknown intent {part.strip()!r}; choose from {choices}")
+        if name not in names:
+            names.append(name)
+    if not names:
+        raise ValueError(f"no intent given; choose from {choices}")
+    sources: list[str] = []
+    weights: dict[str, float] = {}
+    trend = False
+    legend: list[str] = []
+    for name in names:
+        preset = presets[name] or {}
+        where = f"config.yaml search.intents.{name}"
+        if not isinstance(preset, dict):
+            raise ValueError(f"{where} must be a mapping with sources, status_weights, trend and legend")
+        extra = set(preset) - INTENT_KEYS
+        if extra:
+            raise ValueError(f"{where} has unknown keys {sorted(extra)}; allowed: {', '.join(sorted(INTENT_KEYS))}")
+        src = preset.get("sources") or []
+        if not isinstance(src, list):
+            raise ValueError(f"{where}.sources must be a list of source short names")
+        for short in (parse_sources(",".join(str(s) for s in src)) if src else []):
+            if short not in sources:
+                sources.append(short)
+        sw = preset.get("status_weights") or {}
+        if not isinstance(sw, dict):
+            raise ValueError(f"{where}.status_weights must map a status to a number")
+        for status, w in sw.items():
+            try:
+                value = float(w)
+            except (TypeError, ValueError):
+                value = -1.0
+            if value < 0:
+                raise ValueError(f"{where}.status_weights.{status} is {w!r}; must be a number >= 0")
+            weights[str(status).strip().lower()] = value
+        trend = trend or bool(preset.get("trend"))
+        line = str(preset.get("legend") or "").strip()
+        if not line:
+            raise ValueError(f"{where}.legend is missing: one line saying what Strong means for this intent")
+        legend.append(line)
+    return {"names": names, "sources": sources, "status_weights": weights, "trend": trend, "legend": legend}
+
+
+def with_status_weights(scoring: dict, overrides: dict[str, float]) -> dict:
+    """A copy of `scoring` whose status_weights carry the intent's overrides. Matching ignores case, as
+    merge_and_score.status_weight does, so `Answered` in config.yaml is replaced by `answered` here."""
+    if not overrides:
+        return scoring
+    kept = {k: v for k, v in (scoring.get("status_weights") or {}).items() if str(k).strip().lower() not in overrides}
+    return {**scoring, "status_weights": {**kept, **overrides}}
+
+
+def intent_line(meta: dict) -> str:
+    """`Intent: supply, howto. supply: Strong = widely used (...). howto: ...`; empty without --intent."""
+    if not meta.get("intents"):
+        return ""
+    return f"Intent: {', '.join(meta['intents'])}. " + " ".join(meta.get("legend") or [])
+
+
 def snippet(body: str, max_chars: int) -> str:
     text = " ".join((body or "").split())
     if len(text) <= max_chars:
@@ -168,7 +245,10 @@ def fetch_source(mod, session: requests.Session, cfg: dict, query: str, since: d
 def run_search(cfg: dict, query: str, sources: list[str], since_text: str, refresh: bool, limit: int,
                repos: list[str] | None, title_only: bool | None, store: Store | None = None,
                session: requests.Session | None = None, site: str | None = None,
-               subreddits: list[str] | None = None, apps: list[str] | None = None, trend: bool = False) -> dict:
+               subreddits: list[str] | None = None, apps: list[str] | None = None, trend: bool = False,
+               intent: dict | None = None) -> dict:
+    """`intent` is resolve_intents()'s answer, or None for a plain search. The caller has already turned its
+    sources into `sources` and its trend into `trend`; here it changes the status weights and the header."""
     common.load_env()
     now = datetime.now(timezone.utc).replace(microsecond=0)
     since = common.parse_since(since_text, now)
@@ -185,7 +265,7 @@ def run_search(cfg: dict, query: str, sources: list[str], since_text: str, refre
             store.close()
 
     return _assemble(cfg, query, sources, since_text, since, now, limit, all_records, per_source, source_notes,
-                     store_counts, trend)
+                     store_counts, trend, intent)
 
 
 def _fetch_all(cfg, query, sources, since, scope, refresh, store, session, repos, title_only, site, subreddits, apps, now):
@@ -258,11 +338,13 @@ def _fetch_all(cfg, query, sources, since, scope, refresh, store, session, repos
 
 
 def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, per_source, source_notes, store_counts,
-              trend) -> dict:
+              trend, intent=None) -> dict:
     """Rank the records and build the result dict."""
     search_cfg = cfg.get("search", {})
+    # An intent may change what a status weighs (howto: an answered question is not weighed down).
+    scoring = with_status_weights(cfg["scoring"], intent["status_weights"]) if intent else cfg["scoring"]
     if all_records:
-        rows, merge_log = merge_and_score.rank(all_records, cfg["scoring"], as_of=now, mode="search",
+        rows, merge_log = merge_and_score.rank(all_records, scoring, as_of=now, mode="search",
                                                kinds=source_kinds())
     else:
         rows, merge_log = [], []
@@ -327,6 +409,11 @@ def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, p
         },
         "rows": out_rows,
     }
+    if intent:
+        # Only with --intent, so a plain search prints exactly what it printed before issue #68.
+        result["meta"]["intents"] = intent["names"]
+        result["meta"]["legend"] = intent["legend"]
+        result["meta"]["status_weights_changed"] = intent["status_weights"]
     if trend:
         buckets, outside = trend_buckets(all_records, [SOURCES[s].SOURCE for s in sources], since, now)
         result["meta"]["trend"] = buckets
@@ -414,6 +501,8 @@ def format_md(result: dict) -> str:
         source_line(m),
         "",
     ]
+    if intent_line(m):
+        lines += [intent_line(m), ""]
     if m.get("trend"):
         lines += [TREND_HEADING, ""] + [f"- {t}" for t in trend_lines(m)] + [""]
     lines += [m["note"], ""]
@@ -467,6 +556,8 @@ def format_compact(result: dict) -> str:
     The header keeps the source line, the trend lines, the note and the attribution lines."""
     m = result["meta"]
     lines = [f"Pain Point Finder: \"{m['query']}\"", source_line(m)]
+    if intent_line(m):
+        lines.append(intent_line(m))
     if m.get("trend"):
         lines += [TREND_HEADING] + trend_lines(m)
     lines.append(m["note"])
@@ -497,7 +588,11 @@ def format_json(result: dict) -> str:
 
 def cmd_search(args: argparse.Namespace, cfg: dict) -> int:
     search_cfg = cfg.get("search", {})
-    sources = parse_sources(args.sources or ",".join(search_cfg.get("default_sources", ["hn", "gh"])))
+    intent = resolve_intents(cfg, args.intent)
+    # --sources wins; else the intents' sources; else (no --intent, or only intents without sources, such
+    # as trend) the default list.
+    default = ",".join(search_cfg.get("default_sources", ["hn", "gh"]))
+    sources = parse_sources(args.sources or (",".join(intent["sources"]) if intent and intent["sources"] else default))
     since_text = args.since or str(search_cfg.get("default_since", "24m"))
     limit = args.limit if args.limit is not None else int(search_cfg.get("limit", 30))
     repos = [r.strip() for r in args.repos.split(",") if r.strip()] if args.repos else None
@@ -513,7 +608,8 @@ def cmd_search(args: argparse.Namespace, cfg: dict) -> int:
     # App ids are digits; sorted so the cache scope does not depend on the order typed.
     apps = sorted({a.strip().removeprefix("id") for a in args.apps.split(",") if a.strip()}) if args.apps else None
     result = run_search(cfg, args.query, sources, since_text, args.refresh, limit, repos, title_only, site=site,
-                        subreddits=subreddits, apps=apps, trend=args.trend)
+                        subreddits=subreddits, apps=apps, trend=args.trend or bool(intent and intent["trend"]),
+                        intent=intent)
     # Looked up at call time, by name, so a test may replace a formatter on the module.
     formatter = {"md": format_md, "json": format_json, "compact": format_compact}[args.format]
     text = formatter(result)
@@ -586,10 +682,15 @@ def build_parser() -> argparse.ArgumentParser:
 
     s = sub.add_parser("search", help="ask one question across the sources")
     s.add_argument("query", help="the words to search for")
-    s.add_argument("--sources", help="comma list: hn, gh, se, rd, bs, yt, as, gd, ie (default from config.yaml). as = App Store customer "
+    s.add_argument("--sources", help="comma list: hn, gh, se, rd, bs, yt, as, gd, gr, ie (default: the --intent presets, else config.yaml). as = App Store customer "
                    "reviews (keyless; the iTunes Search API allows about 20 calls a minute, checked 2026-11-26). gd = GitHub "
                    "Discussions through the GraphQL API (needs GITHUB_TOKEN; a budget of 5,000 points an hour, one per page, "
                    "checked 2026-11-27); add it for developer tools and open-source projects")
+    s.add_argument("--intent", help="comma list of research intents: pain, demand, supply, howto, compare, product, "
+                   "trend (presets in config.yaml search.intents). Each picks its sources, may change status weights "
+                   "(howto: answered rows are not weighed down) and prints a legend line saying what Strong means. "
+                   "Several intents ask the union of their sources; --sources still replaces the sources. Without it: "
+                   "default_sources and today's output")
     s.add_argument("--since", help="24m, 30d, 8w, 2y or YYYY-MM-DD (default from config.yaml)")
     s.add_argument("--format", choices=["md", "json", "compact"], default="md",
                    help="md: readable markdown with a snippet per row; json: for programs; compact: one line per row "

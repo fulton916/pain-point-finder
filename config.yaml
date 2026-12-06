@@ -22,6 +22,46 @@ search:
   limit: 30
   # Characters of body text shown under each row.
   snippet_chars: 160
+  # Presets for `ppf.py search --intent <names>` (issue #68): what kind of research question is asked.
+  # A Claude caller picks the intent from the question's wording (docs/skill/SKILL.md has the table);
+  # the code never guesses. Several intents (a comma list) ask the union of their sources, in order, and
+  # apply every intent's status_weights (a later intent wins where two set the same status); --sources
+  # replaces the sources but keeps the weights, the trend lines and the legend. Without --intent the
+  # search is the one above: default_sources, no legend line, no weight changes.
+  # Each preset:
+  #   sources        short names to ask (an empty list keeps the others' sources, else default_sources)
+  #   status_weights replaces scoring.status_weights entries for this search (matched ignoring case)
+  #   trend          true adds the --trend lines
+  #   legend         one line printed in the header: what Strong means for this kind of question
+  # Starting sources come from the 2026-12-05 evaluation, cut to the sources that exist today (HN
+  # comments and package downloads are not sources yet). pain is default_sources (hn, gh, se), not the
+  # evaluation's hn, gh, se, rd, so that --intent pain asks what a plain search asks.
+  intents:
+    pain:
+      sources: [hn, gh, se]
+      legend: "pain: Strong = widely felt (many people report it or vote for it, recently)."
+    demand:
+      sources: [rd, gd, ie]
+      legend: "demand: Strong = widely wanted (many people ask for it or vote for the idea)."
+    supply:
+      sources: [gr, rd, hn]
+      legend: "supply: Strong = widely used (stars count people who use or watch a tool, not a problem's size)."
+    howto:
+      sources: [se, rd, yt]
+      # An answered question is the best evidence for how people do something, so it is not weighed down.
+      status_weights:
+        answered: 1.0
+      legend: "howto: Strong = a common question; answered rows are not weighed down."
+    compare:
+      sources: [rd, gr, yt]
+      legend: "compare: Strong = widely discussed or used; read the rows that name both options."
+    product:
+      sources: [as, gh, gd, rd]
+      legend: "product: Strong = many users of the product say it (pass --apps or --repos to pin the product)."
+    trend:
+      sources: []
+      trend: true
+      legend: "trend: the Trend lines count matching posts per half-year: how much was posted, not how many people have the problem."
 
 # ---------- sweep mode: python ppf.py sweep (the whole topic) ----------
 topic: Salesforce

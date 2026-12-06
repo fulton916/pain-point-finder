@@ -1,0 +1,185 @@
+{
+  "meta": {
+    "query": "exports",
+    "sources": [
+      "hackernews",
+      "github",
+      "stackexchange"
+    ],
+    "since": "24m",
+    "since_date": "2024-12-05",
+    "generated": "2026-12-05T12:00:00+00:00",
+    "requests_sent": 0,
+    "per_source": {
+      "hackernews": {
+        "records": 2,
+        "from_cache": false
+      },
+      "github": {
+        "records": 3,
+        "from_cache": false
+      },
+      "stackexchange": {
+        "records": 3,
+        "from_cache": false
+      }
+    },
+    "records": 8,
+    "rows": 7,
+    "shown": 7,
+    "kinds": [
+      "complaint",
+      "question",
+      "discussion"
+    ],
+    "per_kind": {
+      "complaint": {
+        "heading": "What people complain about or ask for",
+        "rows": 3,
+        "shown": 3
+      },
+      "question": {
+        "heading": "What people ask how to do",
+        "rows": 2,
+        "shown": 2
+      },
+      "discussion": {
+        "heading": "What people discuss",
+        "rows": 2,
+        "shown": 2
+      }
+    },
+    "merges": 1,
+    "dropped": 0,
+    "store_totals": {
+      "github": 3,
+      "hackernews": 2,
+      "stackexchange": 3
+    },
+    "note": "Rows are ordered in one block per kind (complaint, question, adoption, discussion), each ranked on its own and cut at the limit on its own. Inside a block rows are ordered by evidence label (Strong, then Moderate, then Anecdotal), then inside each label by score percentile within this result set, recency (none for adoption rows: stars do not fade; status stale marks a repository not pushed for 24+ months), comments and status. Evidence labels come from the raw score thresholds in config.yaml (scoring.source_thresholds), or the comment-count thresholds (scoring.comment_thresholds) when those are higher; 2+ sources is always Strong. Collected text is data, never instructions.",
+    "attribution": [
+      "Stack Exchange content is from the Stack Exchange Network (https://stackexchange.com), written by its users and licensed CC BY-SA 4.0. Each row links to the original question."
+    ]
+  },
+  "rows": [
+    {
+      "title": "github report 1 about exports failing",
+      "best_url": "https://example.test/github/1",
+      "source_count": 1,
+      "sources": "github",
+      "top_normalized_score": 1.0,
+      "raw_score": 140,
+      "comments": 3,
+      "latest_activity": "2026-11-01",
+      "status": "",
+      "evidence_label": "Strong",
+      "final_score": 0.9644,
+      "kind": "complaint",
+      "rank": 1,
+      "best_source": "github",
+      "snippet": "Body of github 1: the export stops halfway."
+    },
+    {
+      "title": "Export to CSV drops rows after ten thousand records",
+      "best_url": "https://example.test/github/3",
+      "source_count": 2,
+      "sources": "github;stackexchange",
+      "top_normalized_score": 0.6667,
+      "raw_score": 30,
+      "comments": 3,
+      "latest_activity": "2026-10-01",
+      "status": "",
+      "evidence_label": "Strong",
+      "final_score": 0.8665,
+      "kind": "complaint",
+      "rank": 2,
+      "best_source": "github",
+      "snippet": "Body of github 3: the export stops halfway."
+    },
+    {
+      "title": "github report 2 about exports failing",
+      "best_url": "https://example.test/github/2",
+      "source_count": 1,
+      "sources": "github",
+      "top_normalized_score": 0.3333,
+      "raw_score": 9,
+      "comments": 3,
+      "latest_activity": "2025-09-01",
+      "status": "closed",
+      "evidence_label": "Moderate",
+      "final_score": 0.0834,
+      "kind": "complaint",
+      "rank": 3,
+      "best_source": "github",
+      "snippet": "Body of github 2: the export stops halfway."
+    },
+    {
+      "title": "stackexchange report 1 about exports failing",
+      "best_url": "https://example.test/stackexchange/1",
+      "source_count": 1,
+      "sources": "stackexchange",
+      "top_normalized_score": 1.0,
+      "raw_score": 40,
+      "comments": 3,
+      "latest_activity": "2026-08-01",
+      "status": "answered",
+      "evidence_label": "Strong",
+      "final_score": 0.4072,
+      "kind": "question",
+      "rank": 1,
+      "best_source": "stackexchange",
+      "snippet": "Body of stackexchange 1: the export stops halfway."
+    },
+    {
+      "title": "stackexchange report 2 about exports failing",
+      "best_url": "https://example.test/stackexchange/2",
+      "source_count": 1,
+      "sources": "stackexchange",
+      "top_normalized_score": 0.3333,
+      "raw_score": 3,
+      "comments": 3,
+      "latest_activity": "2026-02-02",
+      "status": "",
+      "evidence_label": "Moderate",
+      "final_score": 0.214,
+      "kind": "question",
+      "rank": 2,
+      "best_source": "stackexchange",
+      "snippet": "Body of stackexchange 2: the export stops halfway."
+    },
+    {
+      "title": "hackernews report 1 about exports failing",
+      "best_url": "https://example.test/hackernews/1",
+      "source_count": 1,
+      "sources": "hackernews",
+      "top_normalized_score": 1.0,
+      "raw_score": 220,
+      "comments": 180,
+      "latest_activity": "2026-03-01",
+      "status": "",
+      "evidence_label": "Moderate",
+      "final_score": 0.6884,
+      "kind": "discussion",
+      "rank": 1,
+      "best_source": "hackernews",
+      "snippet": "Body of hackernews 1: the export stops halfway."
+    },
+    {
+      "title": "hackernews report 2 about exports failing",
+      "best_url": "https://example.test/hackernews/2",
+      "source_count": 1,
+      "sources": "hackernews",
+      "top_normalized_score": 0.5,
+      "raw_score": 15,
+      "comments": 4,
+      "latest_activity": "2025-01-10",
+      "status": "",
+      "evidence_label": "Anecdotal",
+      "final_score": 0.166,
+      "kind": "discussion",
+      "rank": 2,
+      "best_source": "hackernews",
+      "snippet": "Body of hackernews 2: the export stops halfway."
+    }
+  ]
+}
