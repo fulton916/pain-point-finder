@@ -421,9 +421,32 @@ def score_group(g: Group, scoring: dict, as_of: datetime, mode: str = "sweep") -
     return row
 
 
-def validate_scoring(scoring: dict) -> list[re.Pattern]:
+def default_source_names() -> set[str]:
+    """Every search source module's SOURCE (ppf.SOURCES): the names the scoring tables may use."""
+    import ppf
+    return ppf.source_names()
+
+
+# The scoring tables keyed by source name (issue #72: a misspelled name there was ignored without a word).
+SOURCE_KEYED_TABLES = ("source_thresholds", "comment_thresholds", "label_caps", "strong_without_activity")
+
+
+def check_source_names(scoring: dict, known: set[str]) -> None:
+    """Stop with a message naming the bad key when a scoring table names a source no module declares."""
+    for key in SOURCE_KEYED_TABLES:
+        table = scoring.get(key) or {}
+        names = table.keys() if isinstance(table, dict) else table if isinstance(table, list) else []
+        for name in names:
+            if name not in known:
+                raise SystemExit(f"config.yaml scoring.{key} names {name!r}, which is not a source; "
+                                 f"use one of {', '.join(sorted(known))}")
+
+
+def validate_scoring(scoring: dict, known_sources: set[str] | None = None) -> list[re.Pattern]:
     """Catch config typos early with a message that names the bad value.
-    Returns the compiled drop_title_patterns so a bad regex is reported before any work."""
+    Returns the compiled drop_title_patterns so a bad regex is reported before any work.
+    With known_sources (ppf.py search and sweep pass every module's SOURCE), the source names in the
+    tables are checked too; rank() and the tests leave it out, so made-up names in test tables still work."""
     for source, cap in (scoring.get("label_caps") or {}).items():
         if cap not in LABELS:
             raise SystemExit(f"config.yaml scoring.label_caps.{source} is {cap!r}; must be one of {LABELS}")
@@ -450,6 +473,8 @@ def validate_scoring(scoring: dict) -> list[re.Pattern]:
     waived = scoring.get("strong_without_activity") or []
     if not isinstance(waived, list) or not all(isinstance(s, str) and s.strip() for s in waived):
         raise SystemExit(f"config.yaml scoring.strong_without_activity must be a list of source names (one `- name` per line), got {waived!r}")
+    if known_sources is not None:
+        check_source_names(scoring, known_sources)
     raw_patterns = scoring.get("drop_title_patterns") or []
     if not isinstance(raw_patterns, list):
         raise SystemExit(f"config.yaml scoring.drop_title_patterns must be a list of strings (one `- \"pattern\"` per line), got {raw_patterns!r}")
@@ -561,6 +586,7 @@ def write_csv(path: str, rows: list[dict], columns: list[str]) -> None:
 def main() -> int:
     setup_logging()
     cfg = load_config()
+    validate_scoring(cfg["scoring"], default_source_names())
     records = load_records(cfg["paths"]["sources"])
     if not records:
         print("No records found. Run a collector first (see README).")

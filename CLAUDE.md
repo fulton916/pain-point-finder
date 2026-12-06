@@ -30,7 +30,7 @@ Use only free, official APIs. Never scrape.
 
 | Short name | Source | Status | Key |
 |---|---|---|---|
-| `hn` | Hacker News Algolia API (`hn.algolia.com/api/v1/search`) | Live | None |
+| `hn` | Hacker News Algolia API (`hn.algolia.com/api/v1/search`), stories, title only by default (`--no-title-only` adds the story text); in search mode, when the default title-only search finds no story, one more request with title and text above `hacker_news.retry_more_than_points` (2) points, and the header says `hackernews found 0 titles; searched title and text (points > 2) and found N` (issue #72: on 2026-12-06 "design dashboard ai" since 2023-11-01 found 0 titles at points > 10 or > 2, and 17 stories with title and text at > 10, 44 at > 2); no retry when the first search found stories or `--title-only`/`--no-title-only` was given | Live | None |
 | `gh` | GitHub issues search API | Live | `GITHUB_TOKEN` in `.env`, read-only fine-grained |
 | `se` | Stack Exchange API v2.3 `/search/advanced`, one site per question: `--site`, else picked from the question's words by the `stackexchange.sites` map, else `salesforce`; every word must be in the title in any order (`q=title:w1 title:w2`; the API's `title` parameter is an exact phrase), and a word naming the site is left out | Live (terms pasted and cleared 2026-11-25) | `STACKEXCHANGE_KEY` in `.env`, optional (300/day without) |
 | `ie` | IdeaExchange, from `data/ideaexchange.csv` made by hand, read directly on every search (issue #47: no import step, so it works in a fresh clone); `--since` is not applied (the CSV has posted dates only) and the header says so; a query word equal to the config `topic` is skipped | Live (local search over `data/ideaexchange.csv`: top 30 ideas by points, read from ideas.salesforce.com on 2026-11-25; `substatus` column read 2026-11-27) | None |
@@ -92,7 +92,8 @@ Note: 1 vote = 10 points on IdeaExchange. Use `votes` as the score. `status` is 
 
 ## Scoring (merge_and_score.py)
 
-0. **Drop.** Titles matching `scoring.drop_title_patterns` are removed and logged (both modes).
+0. **Check.** `merge_and_score.validate_scoring` stops on a malformed table; given the source names (`ppf.source_names()`, every module's `SOURCE`; `ppf.py search` and sweep pass them, issue #72) it also stops with a message naming the bad key when `source_thresholds`, `comment_thresholds`, `label_caps` or `strong_without_activity` names a source no module declares (a misspelled `redit` used to be ignored without a word). `rank()` leaves the names out, so tests may use made-up ones.
+   **Drop.** Titles matching `scoring.drop_title_patterns` are removed and logged (both modes).
 1. **Dedupe.** Exact URL match first. Then exact normalized title, or 95% similarity on titles of 25+ characters whose numbers match, with two limits (issue #44, Sean's ruling 2026-12-03). (a) Only between records from different sources: two records from the same source with different URLs are different reports and both stay, including cross-posts and an article submitted twice (25 "Dark mode" discussions from 25 repos had become one row). (b) Only for a title that appears once in each source involved: when a source has 2+ rows with one title, the title is generic and a match elsewhere is a coincidence, so none of those rows title-merge or earn the cross-source bonus (25 `gh` and 25 `gd` "Dark mode" rows stay 50 single-source rows, not 25 Strong pairs). Keep the highest score. Record every source it appeared in. Log every merge.
 2. **Normalize.** Convert each score to a percentile rank within its own source. Votes from different sites are not comparable.
 3. **Weight.**

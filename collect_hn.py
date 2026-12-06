@@ -130,16 +130,33 @@ def hits_to_records(hits: list[dict], fetched_at: str) -> list[dict]:
 
 
 def search(session: requests.Session, cfg: dict, query: str, since: datetime, **options) -> list[dict]:
-    """One question in, validated records out. Options: title_only (bool, default from config)."""
+    """One question in, validated records out. Options: title_only (bool, default from config), info (a list
+    the header sentence about a retry is added to).
+
+    Issue #72: when the default title-only search finds no story, ask once more with title and story text
+    and the lower floor `retry_more_than_points`. No retry when the first search found stories, or when
+    --title-only or --no-title-only was given (title_only not None)."""
     hn = cfg["hacker_news"]
     title_only = options.get("title_only")
+    from_default = title_only is None
     if title_only is None:
         title_only = bool(hn.get("title_only", True))
     # A single question deserves a lower bar than the topic sweep: config search_more_than_points.
     more_than = int(hn.get("search_more_than_points", hn["more_than_points"]))
-    hits = fetch_hits(session, cfg, query, int(since.timestamp()), title_only, more_than)
+    since_ts = int(since.timestamp())
+    hits = fetch_hits(session, cfg, query, since_ts, title_only, more_than)
     records = hits_to_records(hits, now_iso())
     log.info("hackernews %r: %d records (title_only=%s, points>%d, since %s)", query, len(records), title_only, more_than, since.date())
+    retry_floor = hn.get("retry_more_than_points")
+    if not records and title_only and from_default and retry_floor is not None:
+        retry_floor = int(retry_floor)
+        time.sleep(hn["delay_seconds"])
+        hits = fetch_hits(session, cfg, query, since_ts, False, retry_floor)
+        records = hits_to_records(hits, now_iso())
+        log.info("hackernews %r retry: %d records (title and text, points>%d)", query, len(records), retry_floor)
+        info = options.get("info")
+        if info is not None:
+            info.append(f"hackernews found 0 titles; searched title and text (points > {retry_floor}) and found {len(records)}.")
     return records
 
 

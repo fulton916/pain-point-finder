@@ -89,6 +89,16 @@ UNITS = {
 COMMENT_UNITS = {"stackexchange": "answers", "bluesky": "replies", "youtube": "replies"}
 
 
+# Every built-in module's SOURCE, taken once at import, so a test that swaps a module in SOURCES for a double
+# does not make the config's real names look misspelled.
+_BUILTIN_SOURCE_NAMES = frozenset(mod.SOURCE for mod in SOURCES.values())
+
+
+def source_names() -> set[str]:
+    """The source names config.yaml's scoring tables may use: every module's SOURCE (issue #72)."""
+    return set(_BUILTIN_SOURCE_NAMES) | {mod.SOURCE for mod in SOURCES.values()}
+
+
 def source_kinds() -> dict[str, str]:
     """Source name (e.g. github_repos) -> the kind its module declares (e.g. adoption). A KIND that is
     not in common.KINDS is a typo and stops the search, since its rows would fall outside every block."""
@@ -261,6 +271,8 @@ def run_search(cfg: dict, query: str, sources: list[str], since_text: str, refre
                intent: dict | None = None) -> dict:
     """`intent` is resolve_intents()'s answer, or None for a plain search. The caller has already turned its
     sources into `sources` and its trend into `trend`; here it changes the status weights and the header."""
+    # A misspelled source name in a scoring table stops the search before any request (issue #72).
+    merge_and_score.validate_scoring(cfg["scoring"], source_names())
     common.load_env()
     now = datetime.now(timezone.utc).replace(microsecond=0)
     since = common.parse_since(since_text, now)
