@@ -240,7 +240,9 @@ def fits_question(cfg: dict, short: str, query: str) -> bool:
     section = getattr(SOURCES[short], "MATCH_WORDS_SECTION", None)
     if not section:
         return True
-    words = (cfg.get(section) or {}).get("match_words") or []
+    words = (cfg.get(section) or {}).get("match_words")
+    if words is None:
+        return True  # no list in config.yaml: no rule (an empty list means no question fits)
     if not isinstance(words, list):
         raise ValueError(f"config.yaml {section}.match_words must be a list of words")
     text = f" {' '.join(_WORD_SPLIT.split(query.lower()))} "

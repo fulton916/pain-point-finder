@@ -163,6 +163,12 @@ class IdeaExchangeGate(unittest.TestCase):
         self.assertFalse(ppf.fits_question(cfg, "ie", "widgetco export"))
         self.assertFalse(ppf.fits_question(gate_cfg(["apex"]), "ie", "apexlegends stats"))
 
+    def test_no_list_means_no_rule_and_an_empty_list_means_never(self):
+        cfg = load_config()
+        cfg["ideaexchange"] = {k: v for k, v in cfg["ideaexchange"].items() if k != "match_words"}
+        self.assertTrue(ppf.fits_question(cfg, "ie", "dashboard"))
+        self.assertFalse(ppf.fits_question(gate_cfg([]), "ie", "salesforce dashboard"))
+
     def test_other_sources_always_fit(self):
         self.assertTrue(ppf.fits_question(gate_cfg(["widgetco"]), "rd", "anything at all"))
 
