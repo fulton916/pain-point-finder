@@ -316,7 +316,7 @@ def fetch_posts(session: requests.Session, cfg: dict, query: str, since: datetim
 
 def generic_topic_keys(cfg: dict) -> set[str]:
     """reddit.generic_topics, lower-cased. Each entry must be a reddit.topics key: a typo would be ignored."""
-    rd = cfg["reddit"]
+    rd = cfg.get("reddit") or {}
     raw = rd.get("generic_topics") or []
     if not isinstance(raw, list):
         raise ValueError(f"config.yaml reddit.generic_topics must be a list of reddit.topics keys, got {raw!r}")

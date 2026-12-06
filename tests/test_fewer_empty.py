@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+import requests
+
 import collect_hn
 import collect_reddit
 import merge_and_score
@@ -70,7 +72,7 @@ class HnRetryTests(unittest.TestCase):
         self.assertEqual(len(s.calls), 2)
         self.assertEqual(s.calls[0]["restrictSearchableAttributes"], "title")
         self.assertIn("points>10,", s.calls[0]["numericFilters"])
-        self.assertNotIn("restrictSearchableAttributes", s.calls[1])
+        self.assertEqual(s.calls[1]["restrictSearchableAttributes"], "title,story_text")
         self.assertIn("points>10,", s.calls[1]["numericFilters"])
         self.assertEqual(info, ["hackernews found 0 titles; searched title and text (points > 10) and found 3."])
 
@@ -133,6 +135,25 @@ class HnRetryCacheTests(unittest.TestCase):
         self.assertEqual(len(s2.calls), 2)  # not served from the cache
         self.assertIn("searched title and text", second["meta"]["note"])
 
+    def test_retried_run_is_in_history(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = Store(str(Path(d) / "e.db"))
+            try:
+                ppf.run_search(cfg(), "q", ["hn"], "24m", False, 30, None, None, store=store, session=FakeAlgolia(0, 3))
+                runs = store.history()
+            finally:
+                store.close()
+        self.assertEqual([(r["query"], r["sources"], r["records"]) for r in runs], [("q", ["hackernews"], 3)])
+
+    def test_failed_retry_keeps_the_empty_answer_and_says_so(self):
+        info, notes = [], []
+        # fetch_hits is replaced so get_json's real backoff does not slow the test down.
+        with mock.patch.object(collect_hn, "fetch_hits", side_effect=[[], requests.HTTPError("503 Server Error")]):
+            recs = collect_hn.search(FakeAlgolia(0, 3), cfg(), "x", SINCE, info=info, notes=notes)
+        self.assertEqual((recs, info), ([], []))
+        self.assertEqual(len(notes), 1)
+        self.assertIn("title and text retry failed", notes[0])
+
     def test_plain_and_title_only_scopes_differ(self):
         c = cfg()
         self.assertNotEqual(ppf.search_scope(c, "24m", None, None), ppf.search_scope(c, "24m", None, True))
@@ -186,6 +207,15 @@ class RedditTopicTests(unittest.TestCase):
         with self.assertRaises(ValueError) as cm:
             collect_reddit.topic_subreddits(c, "x")
         self.assertIn("dashbord", str(cm.exception))
+
+    def test_generic_list_typo_stops_the_search_before_any_request(self):
+        c = cfg()
+        c["reddit"]["generic_topics"] = ["dashbord"]
+        s = FakeAlgolia(1, 1)
+        with self.assertRaises(SystemExit) as cm:
+            ppf.run_search(c, "x", ["hn"], "24m", True, 30, None, None, session=s)
+        self.assertIn("dashbord", str(cm.exception))
+        self.assertEqual(s.calls, [])
 
     def test_no_generic_list_means_every_key_counts(self):
         c = copy.deepcopy(load_config())

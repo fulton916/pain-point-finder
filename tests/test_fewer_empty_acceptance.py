@@ -120,7 +120,8 @@ class DoneWhenFakeHnRetryGivesThreeRows(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(calls[0].get("restrictSearchableAttributes"), "title")
         self.assertIn("points>10", calls[0]["numericFilters"])
-        self.assertNotIn("restrictSearchableAttributes", calls[1])
+        # Review of PR #73: the retry matches title and story text only, not Algolia's url and author fields.
+        self.assertEqual(calls[1].get("restrictSearchableAttributes"), "title,story_text")
         self.assertIn("points>10", calls[1]["numericFilters"])
 
     def test_md_and_compact_headers_carry_the_retry_line(self):

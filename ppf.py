@@ -281,6 +281,10 @@ def run_search(cfg: dict, query: str, sources: list[str], since_text: str, refre
     sources into `sources` and its trend into `trend`; here it changes the status weights and the header."""
     # A misspelled source name in a scoring table stops the search before any request (issue #72).
     merge_and_score.validate_scoring(cfg["scoring"], source_names())
+    try:
+        collect_reddit.generic_topic_keys(cfg)  # a typo there stops the search too, not just the Reddit source
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
     common.load_env()
     now = datetime.now(timezone.utc).replace(microsecond=0)
     since = common.parse_since(since_text, now)
@@ -359,7 +363,9 @@ def _fetch_all(cfg, query, sources, since, scope, refresh, store, session, repos
                 # Part of the answer is missing, so do not serve this result from the cache later.
                 log.info("%s: partial result (%s), not cached", name, " ".join(notes))
             elif got.get("no_cache"):
+                # Logged for `history`, never served from the cache.
                 log.info("%s: not cached (%s)", name, " ".join(got["no_cache"]))
+                store.log_query(query, name, scope, now.isoformat(), records, cacheable=False)
             else:
                 store.log_query(query, name, scope, now.isoformat(), records)
             log.info("%s: %d new records stored, %d updated", name, inserted, updated)
