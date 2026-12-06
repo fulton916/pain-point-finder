@@ -4,11 +4,14 @@
 """Issue #32: sources fetched side by side, --format compact, --trend and the history command. No network."""
 
 import io
+import sqlite3
+import tempfile
 import threading
 import time
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest import mock
 
 import ppf
@@ -274,13 +277,29 @@ class HistoryTests(unittest.TestCase):
             store.close()
 
     def test_old_database_without_new_columns_still_works(self):
-        """history() reads only columns the queries table has had since the store was made."""
+        """history() reads only columns the queries table has had since the store was made. Issue #72 added
+        `cacheable`, which Store() adds to an older database itself (old rows count as cacheable)."""
         store = Store(":memory:")
         try:
             cols = [r["name"] for r in store.conn.execute("PRAGMA table_info(queries)")]
-            self.assertEqual(cols, ["id", "query_key", "source", "scope", "fetched_at", "hit_count"])
+            self.assertEqual(cols, ["id", "query_key", "source", "scope", "fetched_at", "hit_count", "cacheable"])
         finally:
             store.close()
+        with tempfile.TemporaryDirectory() as d:
+            path = str(Path(d) / "old.db")
+            conn = sqlite3.connect(path)
+            conn.execute("CREATE TABLE queries (id INTEGER PRIMARY KEY AUTOINCREMENT, query_key TEXT NOT NULL, "
+                         "source TEXT NOT NULL, scope TEXT NOT NULL, fetched_at TEXT NOT NULL, hit_count INTEGER NOT NULL)")
+            conn.execute("INSERT INTO queries (query_key, source, scope, fetched_at, hit_count) "
+                         "VALUES ('q', 'hackernews', 's', '2026-12-01T00:00:00+00:00', 0)")
+            conn.commit()
+            conn.close()
+            store = Store(path)
+            try:
+                self.assertEqual(store.cached("q", "hackernews", "s", 24 * 365, datetime(2026, 12, 2, tzinfo=timezone.utc)), [])
+                self.assertEqual(len(store.history()), 1)
+            finally:
+                store.close()
 
     def test_format_history_and_the_command(self):
         runs = [{"fetched_at": "2026-11-27T08:00:00+00:00", "query": "flow limits", "scope": "s", "since": "24m",

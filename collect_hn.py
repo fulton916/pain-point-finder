@@ -23,6 +23,7 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 from common import (
+    RateLimited,
     clean_html,
     get_json,
     load_config,
@@ -43,7 +44,13 @@ def hn_item_url(object_id: str) -> str:
     return f"https://news.ycombinator.com/item?id={object_id}"
 
 
-def build_params(cfg: dict, query: str, since_ts: int, page: int, title_only: bool, more_than_points: int | None = None) -> dict:
+# Fields the search-mode retry matches (issue #72): title and story text, not the url or author fields
+# Algolia searches when nothing is restricted. Checked 2026-12-06: Algolia accepts the comma list.
+TITLE_AND_TEXT = "title,story_text"
+
+
+def build_params(cfg: dict, query: str, since_ts: int, page: int, title_only: bool, more_than_points: int | None = None,
+                 attributes: str | None = None) -> dict:
     hn = cfg["hacker_news"]
     if more_than_points is None:
         more_than_points = hn["more_than_points"]
@@ -56,17 +63,19 @@ def build_params(cfg: dict, query: str, since_ts: int, page: int, title_only: bo
     }
     if title_only:
         params["restrictSearchableAttributes"] = "title"
+    elif attributes:
+        params["restrictSearchableAttributes"] = attributes
     return params
 
 
 def fetch_hits(session: requests.Session, cfg: dict, query: str, since_ts: int, title_only: bool,
-               more_than_points: int | None = None) -> list[dict]:
+               more_than_points: int | None = None, attributes: str | None = None) -> list[dict]:
     """Return all raw hits for one query, walking every page."""
     hn = cfg["hacker_news"]
     hits: list[dict] = []
     page = 0
     while True:
-        params = build_params(cfg, query, since_ts, page, title_only, more_than_points)
+        params = build_params(cfg, query, since_ts, page, title_only, more_than_points, attributes)
         data, _ = get_json(session, hn["endpoint"], params=params)
         page_hits = data.get("hits", [])
         hits.extend(page_hits)
@@ -130,16 +139,43 @@ def hits_to_records(hits: list[dict], fetched_at: str) -> list[dict]:
 
 
 def search(session: requests.Session, cfg: dict, query: str, since: datetime, **options) -> list[dict]:
-    """One question in, validated records out. Options: title_only (bool, default from config)."""
+    """One question in, validated records out. Options: title_only (bool, default from config), info (a list
+    the header sentence about a retry is added to).
+
+    Issue #72: when the default title-only search finds no story, ask once more with title and story text
+    at the same floor (search_more_than_points). No retry when the first search found stories, or when
+    --title-only or --no-title-only was given (title_only not None)."""
     hn = cfg["hacker_news"]
     title_only = options.get("title_only")
+    from_default = title_only is None
     if title_only is None:
         title_only = bool(hn.get("title_only", True))
     # A single question deserves a lower bar than the topic sweep: config search_more_than_points.
     more_than = int(hn.get("search_more_than_points", hn["more_than_points"]))
-    hits = fetch_hits(session, cfg, query, int(since.timestamp()), title_only, more_than)
+    since_ts = int(since.timestamp())
+    hits = fetch_hits(session, cfg, query, since_ts, title_only, more_than)
     records = hits_to_records(hits, now_iso())
     log.info("hackernews %r: %d records (title_only=%s, points>%d, since %s)", query, len(records), title_only, more_than, since.date())
+    if not records and title_only and from_default:
+        time.sleep(hn["delay_seconds"])
+        try:
+            hits = fetch_hits(session, cfg, query, since_ts, False, more_than, TITLE_AND_TEXT)
+        except (requests.RequestException, RateLimited, RuntimeError) as e:
+            # The first answer (no titles) stands; the retry's failure is said, and the answer is not cached.
+            log.warning("hackernews %r: title and text retry failed: %s", query, e)
+            notes = options.get("notes")
+            if notes is not None:
+                notes.append(f"hackernews found 0 titles; the title and text retry failed ({e}).")
+            return records
+        records = hits_to_records(hits, now_iso())
+        log.info("hackernews %r retry: %d records (title and text, points>%d)", query, len(records), more_than)
+        info = options.get("info")
+        if info is not None:
+            info.append(f"hackernews found 0 titles; searched title and text (points > {more_than}) and found {len(records)}.")
+        no_cache = options.get("no_cache")
+        if no_cache is not None:
+            # The cache keeps records, not this sentence, so a cached answer would hide that the rows are looser.
+            no_cache.append("title and text retry")
     return records
 
 

@@ -89,6 +89,16 @@ UNITS = {
 COMMENT_UNITS = {"stackexchange": "answers", "bluesky": "replies", "youtube": "replies"}
 
 
+# Every built-in module's SOURCE, taken once at import, so a test that swaps a module in SOURCES for a double
+# does not make the config's real names look misspelled.
+_BUILTIN_SOURCE_NAMES = frozenset(mod.SOURCE for mod in SOURCES.values())
+
+
+def source_names() -> set[str]:
+    """The source names config.yaml's scoring tables may use: every module's SOURCE (issue #72)."""
+    return set(_BUILTIN_SOURCE_NAMES) | {mod.SOURCE for mod in SOURCES.values()}
+
+
 def source_kinds() -> dict[str, str]:
     """Source name (e.g. github_repos) -> the kind its module declares (e.g. adoption). A KIND that is
     not in common.KINDS is a typo and stops the search, since its rows would fall outside every block."""
@@ -219,8 +229,13 @@ def search_scope(cfg: dict, since_text: str, repos: list[str] | None, title_only
     hn = cfg.get("hacker_news", {})
     if repos is None:
         repos = gh.get("search_repos") or []
+    # Issue #72: only a search without --title-only/--no-title-only may run the Hacker News title+text retry,
+    # so the scope tells the two apart, and the new field retires empty answers cached before the retry.
+    hn_retry = "off"
     if title_only is None:
         title_only = bool(hn.get("title_only", True))
+        if title_only:
+            hn_retry = "on"
     # Without --site the Stack Exchange source picks the site from the question (stackexchange.sites,
     # then the config default), and without --subreddits the Reddit source chooses the same way (topic
     # map, name search, config default), so the scope says "auto" instead of naming a site or list that
@@ -233,7 +248,7 @@ def search_scope(cfg: dict, since_text: str, repos: list[str] | None, title_only
     # se_match names how Stack Exchange matches the words (issue #43: every word in the title, any
     # order). Changing it retires answers cached under the old exact-phrase rule.
     return (f"since={since_text}|repos={','.join(repos)}|title_only={title_only}|site={site}|subreddits={subs}"
-            f"|apps={app_ids}|se_match=terms")
+            f"|apps={app_ids}|hn_retry={hn_retry}|se_match=terms")
 
 
 # Exceptions a source may raise for a reason of its own (an API refusal, a bad option, a missing file).
@@ -247,11 +262,14 @@ def fetch_source(mod, session: requests.Session, cfg: dict, query: str, since: d
     Returns {"records", "info", "notes"}, or {"error": exc} when the source failed for a reason of its own."""
     info: list[str] = []   # how the source chose what to search (Reddit: which subreddits; Stack Exchange: which site)
     notes: list[str] = []  # part of the answer is missing (Reddit: a skipped subreddit; YouTube: no key)
+    # The answer is whole but its info sentence matters and the cache cannot replay it (Hacker News: the
+    # title+text retry, issue #72), so it is not cached.
+    no_cache: list[str] = []
     try:
-        records = mod.search(session, cfg, query, since, info=info, notes=notes, **options)
+        records = mod.search(session, cfg, query, since, info=info, notes=notes, no_cache=no_cache, **options)
     except SOURCE_ERRORS as e:
         return {"error": e}
-    return {"records": records, "info": info, "notes": notes}
+    return {"records": records, "info": info, "notes": notes, "no_cache": no_cache}
 
 
 def run_search(cfg: dict, query: str, sources: list[str], since_text: str, refresh: bool, limit: int,
@@ -261,6 +279,12 @@ def run_search(cfg: dict, query: str, sources: list[str], since_text: str, refre
                intent: dict | None = None) -> dict:
     """`intent` is resolve_intents()'s answer, or None for a plain search. The caller has already turned its
     sources into `sources` and its trend into `trend`; here it changes the status weights and the header."""
+    # A misspelled source name in a scoring table stops the search before any request (issue #72).
+    merge_and_score.validate_scoring(cfg["scoring"], source_names())
+    try:
+        collect_reddit.generic_topic_keys(cfg)  # a typo there stops the search too, not just the Reddit source
+    except ValueError as e:
+        raise SystemExit(str(e)) from None
     common.load_env()
     now = datetime.now(timezone.utc).replace(microsecond=0)
     since = common.parse_since(since_text, now)
@@ -338,6 +362,10 @@ def _fetch_all(cfg, query, sources, since, scope, refresh, store, session, repos
             if notes:
                 # Part of the answer is missing, so do not serve this result from the cache later.
                 log.info("%s: partial result (%s), not cached", name, " ".join(notes))
+            elif got.get("no_cache"):
+                # Logged for `history`, never served from the cache.
+                log.info("%s: not cached (%s)", name, " ".join(got["no_cache"]))
+                store.log_query(query, name, scope, now.isoformat(), records, cacheable=False)
             else:
                 store.log_query(query, name, scope, now.isoformat(), records)
             log.info("%s: %d new records stored, %d updated", name, inserted, updated)

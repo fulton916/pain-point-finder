@@ -79,6 +79,17 @@ class Store:
         self.conn = sqlite3.connect(path)
         self.conn.row_factory = sqlite3.Row
         self.conn.executescript(SCHEMA)
+        # Issue #72: a run whose answer the cache must not serve (the Hacker News title+text retry) is still
+        # logged for `history`, with cacheable 0. Added to an older database here; old rows count as cacheable.
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(queries)")}
+        if "cacheable" not in cols:
+            try:
+                self.conn.execute("ALTER TABLE queries ADD COLUMN cacheable INTEGER NOT NULL DEFAULT 1")
+                self.conn.commit()
+            except sqlite3.OperationalError:
+                # Another process added it first (two searches opening an old database at once).
+                if "cacheable" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(queries)")}:
+                    raise
 
     def close(self) -> None:
         self.conn.close()
@@ -123,12 +134,14 @@ class Store:
 
     # ---------- queries and cache ----------
 
-    def log_query(self, query: str, source: str, scope: str, fetched_at: str, records: list[dict]) -> int:
+    def log_query(self, query: str, source: str, scope: str, fetched_at: str, records: list[dict],
+                  cacheable: bool = True) -> int:
         """`scope` is everything besides the words that changes the answer: the time window plus
-        per-source options such as a repo list. Two runs share a cache only when it matches."""
+        per-source options such as a repo list. Two runs share a cache only when it matches.
+        cacheable False logs the run for `history` but `cached` never serves it."""
         cur = self.conn.execute(
-            "INSERT INTO queries (query_key, source, scope, fetched_at, hit_count) VALUES (?, ?, ?, ?, ?)",
-            (query_key(query), source, scope, fetched_at, len(records)),
+            "INSERT INTO queries (query_key, source, scope, fetched_at, hit_count, cacheable) VALUES (?, ?, ?, ?, ?, ?)",
+            (query_key(query), source, scope, fetched_at, len(records), 1 if cacheable else 0),
         )
         qid = cur.lastrowid
         self.conn.executemany(
@@ -141,11 +154,13 @@ class Store:
     def cached(self, query: str, source: str, scope: str, max_age_hours: float, now: datetime) -> list[dict] | None:
         """Records from the latest run of this exact question and scope, if fresh enough. None otherwise."""
         row = self.conn.execute(
-            "SELECT id, fetched_at FROM queries WHERE query_key = ? AND source = ? AND scope = ? "
+            "SELECT id, fetched_at, cacheable FROM queries WHERE query_key = ? AND source = ? AND scope = ? "
             "ORDER BY fetched_at DESC, id DESC LIMIT 1",
             (query_key(query), source, scope),
         ).fetchone()
-        if row is None:
+        # The newest run decides: one the cache may not serve (cacheable 0) means ask again, never fall back
+        # to an older run.
+        if row is None or not row["cacheable"]:
             return None
         fetched = parse_date(row["fetched_at"])
         if fetched is None or now - fetched > timedelta(hours=max_age_hours):

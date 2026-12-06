@@ -314,21 +314,40 @@ def fetch_posts(session: requests.Session, cfg: dict, query: str, since: datetim
     return posts
 
 
+def generic_topic_keys(cfg: dict) -> set[str]:
+    """reddit.generic_topics, lower-cased. Each entry must be a reddit.topics key: a typo would be ignored."""
+    rd = cfg.get("reddit") or {}
+    raw = rd.get("generic_topics") or []
+    if not isinstance(raw, list):
+        raise ValueError(f"config.yaml reddit.generic_topics must be a list of reddit.topics keys, got {raw!r}")
+    keys = {str(k).lower() for k in (rd.get("topics") or {})}
+    generic = {str(g).lower() for g in raw}
+    unknown = sorted(generic - keys)
+    if unknown:
+        raise ValueError(f"config.yaml reddit.generic_topics names {', '.join(unknown)}, not a key in reddit.topics")
+    return generic
+
+
 def topic_subreddits(cfg: dict, query: str) -> tuple[list[str], list[str]]:
     """Subreddits from reddit.topics whose key appears in the question as whole words, ignoring case
     (a key with spaces must appear as that phrase), in config order with no repeats; and the keys that
     matched. ([], []) when nothing matched or there is no topics map. (The Stack Exchange source picks
-    its site the same way from stackexchange.sites; the word matching is common.has_phrase.)"""
+    its site the same way from stackexchange.sites; the word matching is common.has_phrase.)
+    Keys in reddit.generic_topics count only when no other key matched (issue #72)."""
     words = words_of(query)
+    topics = cfg["reddit"].get("topics") or {}
+    generic = generic_topic_keys(cfg)
+    hits = [(str(key), value) for key, value in topics.items() if has_phrase(words, str(key))]
+    if any(key.lower() not in generic for key, _ in hits):
+        hits = [(key, value) for key, value in hits if key.lower() not in generic]
     subs: list[str] = []
     matched: list[str] = []
-    for key, value in (cfg["reddit"].get("topics") or {}).items():
-        if has_phrase(words, str(key)):
-            matched.append(str(key))
-            for sub in value or []:
-                sub = str(sub).strip().removeprefix("r/")
-                if sub and sub.lower() not in {x.lower() for x in subs}:
-                    subs.append(sub)
+    for key, value in hits:
+        matched.append(key)
+        for sub in value or []:
+            sub = str(sub).strip().removeprefix("r/")
+            if sub and sub.lower() not in {x.lower() for x in subs}:
+                subs.append(sub)
     return subs, matched
 
 

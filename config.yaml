@@ -105,6 +105,10 @@ hacker_news:
   title_only: true
   # Search mode only: a single question keeps stories with MORE than this many points.
   search_more_than_points: 10
+  # Search mode (issue #72): when the default title-only search finds no story, the tool asks once more with
+  # title and story text at this same floor, and the header says so. Checked 2026-12-06, "design dashboard
+  # ai" since 2023-11-01: title-only found 0 at points > 10 and 0 at > 2; title and text found 17 at > 10
+  # and 44 at > 2, so the title filter caused the 0 and the floor stays 10 (Sean, 2026-12-06).
   hits_per_page: 100
   # Stay well under the documented 10,000 requests/hour limit.
   delay_seconds: 1.0
@@ -292,6 +296,22 @@ reddit:
     fitness: [Fitness]
     workout: [Fitness]
     gym: [Fitness]
+    # Issue #72 (2026-12-06): picked with the archive's subreddit search; public, non-adult, subscribers
+    # as it reported them on 2026-12-06: chrome_extensions 54,742, chrome 208,610, PowerBI 216,603,
+    # tableau 95,014, UXDesign 255,217, userexperience 149,668, web_design 983,514, UI_Design 244,000.
+    # Left out: Dashboard (10,827) and BusinessIntelligence (241,644), both restricted; Design (4.5M),
+    # mostly showcase posts.
+    "chrome extension": [chrome_extensions, chrome]
+    "chrome extensions": [chrome_extensions, chrome]
+    dashboard: [PowerBI, tableau]
+    dashboards: [PowerBI, tableau]
+    design: [UXDesign, userexperience, web_design]
+    ui: [UI_Design, UXDesign]
+  # Topic keys too broad to win on their own (issue #72, Sean 2026-12-06): each must be a key above, and it
+  # is used only when no other key matched. So "design dashboard ai" searches the design and dashboard
+  # subreddits, but "salesforce dashboard refresh" or "running dashboard app" searches only the salesforce
+  # or running ones, whatever the topic.
+  generic_topics: [dashboard, dashboards, design, ui]
   # Step 2, when no topic matched: each question word (except name_search_skip_words and one-letter
   # words, at most name_search_max_words of them) is sent to the archive's subreddit name search, GET <subreddit_search_endpoint>?subreddit=<word>,
   # with delay_seconds between words and the 422 "Timeout" retries below (timeout_retries; a word the archive
