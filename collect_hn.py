@@ -129,23 +129,12 @@ def hits_to_records(hits: list[dict], fetched_at: str) -> list[dict]:
     return records
 
 
-def retry_points(hn: dict) -> int | None:
-    """hacker_news.retry_more_than_points: a whole number >= 0, or no line (None) for no retry (issue #72)."""
-    value = hn.get("retry_more_than_points")
-    if value is None:
-        return None
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-        raise ValueError(f"config.yaml hacker_news.retry_more_than_points is {value!r}; must be a whole number "
-                         "of points >= 0, or remove the line to turn the retry off")
-    return value
-
-
 def search(session: requests.Session, cfg: dict, query: str, since: datetime, **options) -> list[dict]:
     """One question in, validated records out. Options: title_only (bool, default from config), info (a list
     the header sentence about a retry is added to).
 
     Issue #72: when the default title-only search finds no story, ask once more with title and story text
-    and the lower floor `retry_more_than_points`. No retry when the first search found stories, or when
+    at the same floor (search_more_than_points). No retry when the first search found stories, or when
     --title-only or --no-title-only was given (title_only not None)."""
     hn = cfg["hacker_news"]
     title_only = options.get("title_only")
@@ -158,15 +147,14 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
     hits = fetch_hits(session, cfg, query, since_ts, title_only, more_than)
     records = hits_to_records(hits, now_iso())
     log.info("hackernews %r: %d records (title_only=%s, points>%d, since %s)", query, len(records), title_only, more_than, since.date())
-    retry_floor = retry_points(hn)
-    if not records and title_only and from_default and retry_floor is not None:
+    if not records and title_only and from_default:
         time.sleep(hn["delay_seconds"])
-        hits = fetch_hits(session, cfg, query, since_ts, False, retry_floor)
+        hits = fetch_hits(session, cfg, query, since_ts, False, more_than)
         records = hits_to_records(hits, now_iso())
-        log.info("hackernews %r retry: %d records (title and text, points>%d)", query, len(records), retry_floor)
+        log.info("hackernews %r retry: %d records (title and text, points>%d)", query, len(records), more_than)
         info = options.get("info")
         if info is not None:
-            info.append(f"hackernews found 0 titles; searched title and text (points > {retry_floor}) and found {len(records)}.")
+            info.append(f"hackernews found 0 titles; searched title and text (points > {more_than}) and found {len(records)}.")
         no_cache = options.get("no_cache")
         if no_cache is not None:
             # The cache keeps records, not this sentence, so a cached answer would hide that the rows are looser.

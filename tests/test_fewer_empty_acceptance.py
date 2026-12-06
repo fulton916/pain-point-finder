@@ -97,7 +97,8 @@ def run_main(argv: list[str], web: FakeWeb) -> tuple[int, str]:
         return rc, out.getvalue()
 
 
-RETRY_RE = re.compile(r"hackernews found 0 titles; searched title and text \(points > 2\) and found (\d+)")
+# Sean's ruling 2026-12-06 (relayed by the coordinator): the retry keeps the normal floor of 10, not 2.
+RETRY_RE = re.compile(r"hackernews found 0 titles; searched title and text \(points > 10\) and found (\d+)")
 
 
 class DoneWhenFakeHnRetryGivesThreeRows(unittest.TestCase):
@@ -120,7 +121,7 @@ class DoneWhenFakeHnRetryGivesThreeRows(unittest.TestCase):
         self.assertEqual(calls[0].get("restrictSearchableAttributes"), "title")
         self.assertIn("points>10", calls[0]["numericFilters"])
         self.assertNotIn("restrictSearchableAttributes", calls[1])
-        self.assertIn("points>2", calls[1]["numericFilters"])
+        self.assertIn("points>10", calls[1]["numericFilters"])
 
     def test_md_and_compact_headers_carry_the_retry_line(self):
         for fmt in ("md", "compact"):
@@ -133,8 +134,8 @@ class DoneWhenFakeHnRetryGivesThreeRows(unittest.TestCase):
                 self.assertIsNotNone(m, out[:600])
                 self.assertEqual(m.group(1), "3")
 
-    def test_retry_floor_comes_from_config(self):
-        self.assertEqual(load_config()["hacker_news"]["retry_more_than_points"], 2)
+    def test_retry_floor_is_the_normal_floor(self):
+        self.assertNotIn("retry_more_than_points", load_config()["hacker_news"])
         self.assertEqual(load_config()["hacker_news"]["search_more_than_points"], 10)
 
 
@@ -267,14 +268,13 @@ class DoneWhenDocsDescribeRetry(unittest.TestCase):
 
     def _check(self, text: str, where: str):
         self.assertRegex(text, self.RETRY_WORDS, f"{where}: no title-and-text retry")
-        self.assertIn("points > 2", text, f"{where}: retry floor missing")
+        self.assertIn("points > 10", text, f"{where}: retry floor missing")
         self.assertRegex(text, r"found 0 titles", f"{where}: header line missing")
 
     def test_claude_md_hn_row(self):
         text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
         row = next(line for line in text.splitlines() if line.startswith("| `hn` |"))
         self._check(row, "CLAUDE.md HN row")
-        self.assertIn("retry_more_than_points", row)
 
     def test_claude_md_scoring_section_describes_source_name_check(self):
         # Read as: the Scoring section documents this issue's scoring change (unknown source names).

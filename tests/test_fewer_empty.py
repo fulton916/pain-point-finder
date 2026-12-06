@@ -63,7 +63,7 @@ def cfg():
 
 
 class HnRetryTests(unittest.TestCase):
-    def test_zero_titles_retries_title_and_text_at_the_lower_floor(self):
+    def test_zero_titles_retries_title_and_text_at_the_same_floor(self):
         s, info = FakeAlgolia(0, 3), []
         recs = collect_hn.search(s, cfg(), "design dashboard ai", SINCE, info=info, notes=[])
         self.assertEqual(len(recs), 3)
@@ -71,8 +71,8 @@ class HnRetryTests(unittest.TestCase):
         self.assertEqual(s.calls[0]["restrictSearchableAttributes"], "title")
         self.assertIn("points>10,", s.calls[0]["numericFilters"])
         self.assertNotIn("restrictSearchableAttributes", s.calls[1])
-        self.assertIn("points>2,", s.calls[1]["numericFilters"])
-        self.assertEqual(info, ["hackernews found 0 titles; searched title and text (points > 2) and found 3."])
+        self.assertIn("points>10,", s.calls[1]["numericFilters"])
+        self.assertEqual(info, ["hackernews found 0 titles; searched title and text (points > 10) and found 3."])
 
     def test_no_retry_when_titles_found(self):
         s, info = FakeAlgolia(2, 3), []
@@ -90,17 +90,10 @@ class HnRetryTests(unittest.TestCase):
         recs = collect_hn.search(s, cfg(), "x", SINCE, info=info, notes=[], title_only=True)
         self.assertEqual((len(recs), len(s.calls), info), (0, 1, []))
 
-    def test_retry_off_without_the_config_line(self):
-        c = cfg()
-        del c["hacker_news"]["retry_more_than_points"]
-        s = FakeAlgolia(0, 3)
-        self.assertEqual(collect_hn.search(s, c, "x", SINCE), [])
-        self.assertEqual(len(s.calls), 1)
-
     def test_retry_that_finds_nothing_still_says_so(self):
         info = []
         collect_hn.search(FakeAlgolia(0, 0), cfg(), "x", SINCE, info=info, notes=[])
-        self.assertEqual(info, ["hackernews found 0 titles; searched title and text (points > 2) and found 0."])
+        self.assertEqual(info, ["hackernews found 0 titles; searched title and text (points > 10) and found 0."])
 
     def test_header_and_json_note_through_ppf(self):
         with tempfile.TemporaryDirectory() as d:
@@ -110,7 +103,7 @@ class HnRetryTests(unittest.TestCase):
                                         store=store, session=FakeAlgolia(0, 3))
             finally:
                 store.close()
-        line = "hackernews found 0 titles; searched title and text (points > 2) and found 3."
+        line = "hackernews found 0 titles; searched title and text (points > 10) and found 3."
         self.assertEqual(len(result["rows"]), 3)
         self.assertIn(line, result["meta"]["note"])
         self.assertIn(line, ppf.format_md(result))
@@ -143,18 +136,9 @@ class HnRetryCacheTests(unittest.TestCase):
     def test_plain_and_title_only_scopes_differ(self):
         c = cfg()
         self.assertNotEqual(ppf.search_scope(c, "24m", None, None), ppf.search_scope(c, "24m", None, True))
-        self.assertIn("|hn_retry=2|", ppf.search_scope(c, "24m", None, None))
+        self.assertIn("|hn_retry=on|", ppf.search_scope(c, "24m", None, None))
         self.assertIn("|hn_retry=off|", ppf.search_scope(c, "24m", None, True))
         self.assertIn("|hn_retry=off|", ppf.search_scope(c, "24m", None, False))
-
-    def test_bad_floor_values_are_refused(self):
-        for bad in (False, "off", -1, 2.5):
-            with self.subTest(bad=bad):
-                c = cfg()
-                c["hacker_news"]["retry_more_than_points"] = bad
-                with self.assertRaises(ValueError) as cm:
-                    collect_hn.search(FakeAlgolia(0, 3), c, "x", SINCE)
-                self.assertIn("retry_more_than_points", str(cm.exception))
 
 
 class RedditTopicTests(unittest.TestCase):
@@ -175,6 +159,39 @@ class RedditTopicTests(unittest.TestCase):
     def test_design_dashboard_question_unions_both_entries(self):
         subs, _ = collect_reddit.topic_subreddits(load_config(), "design dashboard ai")
         self.assertEqual(set(subs), {"UXDesign", "userexperience", "web_design", "PowerBI", "tableau"})
+
+    # Generic keys (reddit.generic_topics) count only when no other key matched (Sean, 2026-12-06).
+    def test_salesforce_question_drops_the_generic_keys(self):
+        subs, matched = collect_reddit.topic_subreddits(load_config(), "salesforce dashboard refresh")
+        self.assertEqual(subs, ["salesforce", "SalesforceDeveloper", "salesforceadmin"])
+        self.assertEqual(matched, ["salesforce"])
+
+    def test_other_topic_drops_the_generic_keys_too(self):
+        subs, matched = collect_reddit.topic_subreddits(load_config(), "running dashboard app")
+        self.assertEqual(subs, ["running", "RunningShoeGeeks"])
+        self.assertEqual(matched, ["running"])
+
+    def test_chrome_extension_beats_ui(self):
+        subs, _ = collect_reddit.topic_subreddits(load_config(), "chrome extension ui")
+        self.assertEqual(subs, ["chrome_extensions", "chrome"])
+
+    def test_generic_keys_alone_still_match(self):
+        subs, matched = collect_reddit.topic_subreddits(load_config(), "dashboard ui")
+        self.assertEqual(matched, ["dashboard", "ui"])
+        self.assertEqual(subs, ["PowerBI", "tableau", "UI_Design", "UXDesign"])
+
+    def test_generic_list_must_name_topic_keys(self):
+        c = copy.deepcopy(load_config())
+        c["reddit"]["generic_topics"] = ["dashbord"]
+        with self.assertRaises(ValueError) as cm:
+            collect_reddit.topic_subreddits(c, "x")
+        self.assertIn("dashbord", str(cm.exception))
+
+    def test_no_generic_list_means_every_key_counts(self):
+        c = copy.deepcopy(load_config())
+        del c["reddit"]["generic_topics"]
+        subs, _ = collect_reddit.topic_subreddits(c, "salesforce dashboard refresh")
+        self.assertIn("PowerBI", subs)
 
 
 class SourceNameTests(unittest.TestCase):

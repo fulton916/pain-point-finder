@@ -234,8 +234,8 @@ def search_scope(cfg: dict, since_text: str, repos: list[str] | None, title_only
     hn_retry = "off"
     if title_only is None:
         title_only = bool(hn.get("title_only", True))
-        if title_only and hn.get("retry_more_than_points") is not None:
-            hn_retry = str(hn["retry_more_than_points"])
+        if title_only:
+            hn_retry = "on"
     # Without --site the Stack Exchange source picks the site from the question (stackexchange.sites,
     # then the config default), and without --subreddits the Reddit source chooses the same way (topic
     # map, name search, config default), so the scope says "auto" instead of naming a site or list that
