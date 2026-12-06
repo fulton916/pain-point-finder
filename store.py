@@ -83,8 +83,13 @@ class Store:
         # logged for `history`, with cacheable 0. Added to an older database here; old rows count as cacheable.
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(queries)")}
         if "cacheable" not in cols:
-            self.conn.execute("ALTER TABLE queries ADD COLUMN cacheable INTEGER NOT NULL DEFAULT 1")
-            self.conn.commit()
+            try:
+                self.conn.execute("ALTER TABLE queries ADD COLUMN cacheable INTEGER NOT NULL DEFAULT 1")
+                self.conn.commit()
+            except sqlite3.OperationalError:
+                # Another process added it first (two searches opening an old database at once).
+                if "cacheable" not in {r["name"] for r in self.conn.execute("PRAGMA table_info(queries)")}:
+                    raise
 
     def close(self) -> None:
         self.conn.close()
@@ -149,11 +154,13 @@ class Store:
     def cached(self, query: str, source: str, scope: str, max_age_hours: float, now: datetime) -> list[dict] | None:
         """Records from the latest run of this exact question and scope, if fresh enough. None otherwise."""
         row = self.conn.execute(
-            "SELECT id, fetched_at FROM queries WHERE query_key = ? AND source = ? AND scope = ? AND cacheable = 1 "
+            "SELECT id, fetched_at, cacheable FROM queries WHERE query_key = ? AND source = ? AND scope = ? "
             "ORDER BY fetched_at DESC, id DESC LIMIT 1",
             (query_key(query), source, scope),
         ).fetchone()
-        if row is None:
+        # The newest run decides: one the cache may not serve (cacheable 0) means ask again, never fall back
+        # to an older run.
+        if row is None or not row["cacheable"]:
             return None
         fetched = parse_date(row["fetched_at"])
         if fetched is None or now - fetched > timedelta(hours=max_age_hours):

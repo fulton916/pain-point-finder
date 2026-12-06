@@ -145,6 +145,20 @@ class HnRetryCacheTests(unittest.TestCase):
                 store.close()
         self.assertEqual([(r["query"], r["sources"], r["records"]) for r in runs], [("q", ["hackernews"], 3)])
 
+    def test_newest_uncacheable_run_is_not_replaced_by_an_older_one(self):
+        from datetime import timedelta
+        store = Store(":memory:")
+        try:
+            rec = collect_hn.hits_to_records([hit(1)], "2026-12-06T09:00:00+00:00")
+            store.upsert(rec)
+            t = datetime(2026, 12, 6, 9, tzinfo=timezone.utc)
+            store.log_query("q", "hackernews", "s", t.isoformat(), rec)
+            self.assertEqual(len(store.cached("q", "hackernews", "s", 24, t + timedelta(hours=1))), 1)
+            store.log_query("q", "hackernews", "s", (t + timedelta(hours=1)).isoformat(), rec, cacheable=False)
+            self.assertIsNone(store.cached("q", "hackernews", "s", 24, t + timedelta(hours=2)))
+        finally:
+            store.close()
+
     def test_failed_retry_keeps_the_empty_answer_and_says_so(self):
         info, notes = [], []
         # fetch_hits is replaced so get_json's real backoff does not slow the test down.
