@@ -117,6 +117,46 @@ class HnRetryTests(unittest.TestCase):
         self.assertIn(line, ppf.format_compact(result))
 
 
+class HnRetryCacheTests(unittest.TestCase):
+    """Review of PR #73: a retried answer is not cached (the cache cannot replay its header sentence), and
+    a plain search and --title-only never share a cache entry."""
+
+    def run_twice(self, title_only=None):
+        with tempfile.TemporaryDirectory() as d:
+            store = Store(str(Path(d) / "e.db"))
+            try:
+                out = []
+                for _ in range(2):
+                    s = FakeAlgolia(0, 3)
+                    r = ppf.run_search(cfg(), "q", ["hn"], "24m", False, 30, None, title_only, store=store, session=s)
+                    out.append((r, s))
+                return out
+            finally:
+                store.close()
+
+    def test_retried_answer_is_asked_again_with_its_note(self):
+        (first, s1), (second, s2) = self.run_twice()
+        self.assertEqual(len(s1.calls), 2)
+        self.assertEqual(len(s2.calls), 2)  # not served from the cache
+        self.assertIn("searched title and text", second["meta"]["note"])
+
+    def test_plain_and_title_only_scopes_differ(self):
+        c = cfg()
+        self.assertNotEqual(ppf.search_scope(c, "24m", None, None), ppf.search_scope(c, "24m", None, True))
+        self.assertIn("|hn_retry=2|", ppf.search_scope(c, "24m", None, None))
+        self.assertIn("|hn_retry=off|", ppf.search_scope(c, "24m", None, True))
+        self.assertIn("|hn_retry=off|", ppf.search_scope(c, "24m", None, False))
+
+    def test_bad_floor_values_are_refused(self):
+        for bad in (False, "off", -1, 2.5):
+            with self.subTest(bad=bad):
+                c = cfg()
+                c["hacker_news"]["retry_more_than_points"] = bad
+                with self.assertRaises(ValueError) as cm:
+                    collect_hn.search(FakeAlgolia(0, 3), c, "x", SINCE)
+                self.assertIn("retry_more_than_points", str(cm.exception))
+
+
 class RedditTopicTests(unittest.TestCase):
     def test_new_topic_entries(self):
         topics = load_config()["reddit"]["topics"]
