@@ -243,8 +243,9 @@ def fits_question(cfg: dict, short: str, query: str) -> bool:
     words = (cfg.get(section) or {}).get("match_words")
     if words is None:
         return True  # no list in config.yaml: no rule (an empty list means no question fits)
-    if not isinstance(words, list):
-        raise ValueError(f"config.yaml {section}.match_words must be a list of words")
+    if not isinstance(words, list) or not all(isinstance(w, str) and w.strip() for w in words):
+        # An unquoted yes/no/on/off reads as true/false in YAML and would match the word "true".
+        raise ValueError(f"config.yaml {section}.match_words must be a list of quoted words, got {words!r}")
     text = f" {' '.join(_WORD_SPLIT.split(query.lower()))} "
     for w in words:
         phrase = " ".join(_WORD_SPLIT.split(str(w).lower())).strip()
@@ -708,7 +709,7 @@ def cmd_search(args: argparse.Namespace, cfg: dict) -> int:
     default = ",".join(search_cfg.get("default_sources", ["hn", "gh"]))
     sources = parse_sources(args.sources or (",".join(intent["sources"]) if intent and intent["sources"] else default))
     skipped: list[str] = []
-    if intent and not args.sources:
+    if intent and intent["sources"] and not args.sources:
         # Issue #74: a source the intent named that does not fit the question (IdeaExchange holds one topic's
         # ideas) is left out, and the header says so. An explicit --sources always asks what it names.
         skipped = [s for s in sources if not fits_question(cfg, s, args.query)]

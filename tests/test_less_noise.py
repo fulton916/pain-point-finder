@@ -103,6 +103,21 @@ class RepeatedText(unittest.TestCase):
         rows, _ = self.rank(recs)
         self.assertEqual(len(rows), 1)
 
+    def test_a_video_title_with_brackets_still_folds(self):
+        recs = [row("youtube", 1, f"[Salesforce [2024] Tutorial (ChanA)] {PROMO}"),
+                row("youtube", 2, f"[Flow [Beginner] Guide (ChanB)] {PROMO}")]
+        rows, _ = self.rank(recs)
+        self.assertEqual([r["status"] for r in rows], ["repeated (2)"])
+
+    def test_a_repeated_row_found_in_another_source_keeps_the_two_source_label(self):
+        url = "https://example.test/shared"
+        recs = [row("bluesky", 1, PROMO, url=url), row("bluesky", 2, PROMO_COPIES[0]),
+                row("github", 1, "issue text", title="An issue", url=url)]
+        rows, _ = self.rank(recs)
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["evidence_label"], "Strong")
+        self.assertIn("repeated (2)", rows[0]["status"])
+
     def test_same_text_in_two_sources_is_not_a_repeat(self):
         recs = [row("youtube", 1, PROMO), row("bluesky", 1, PROMO)]
         rows, _ = self.rank(recs)
@@ -168,6 +183,19 @@ class IdeaExchangeGate(unittest.TestCase):
         cfg["ideaexchange"] = {k: v for k, v in cfg["ideaexchange"].items() if k != "match_words"}
         self.assertTrue(ppf.fits_question(cfg, "ie", "dashboard"))
         self.assertFalse(ppf.fits_question(gate_cfg([]), "ie", "salesforce dashboard"))
+
+    def test_unquoted_yaml_words_are_refused(self):
+        with self.assertRaises(ValueError):
+            ppf.fits_question(gate_cfg([True]), "ie", "salesforce")
+
+    def test_an_intent_without_sources_does_not_gate_the_default_list(self):
+        import common
+        cfg = load_config()
+        cfg["search"]["default_sources"] = ["hn", "ie"]
+        from unittest import mock
+        with mock.patch.object(common, "load_config", return_value=cfg):
+            _, _, called = run_cli(["search", "dashboard", "--refresh", "--intent", "trend"])
+        self.assertIn("ie", called)
 
     def test_other_sources_always_fit(self):
         self.assertTrue(ppf.fits_question(gate_cfg(["widgetco"]), "rd", "anything at all"))
@@ -253,6 +281,14 @@ class ShowHnKeptForSupplyAndCompare(unittest.TestCase):
         cfg = {"search": {"intents": {"x": {"sources": ["hn"], "legend": "x", "keep_title_patterns": ["("]}}}}
         with self.assertRaises(ValueError):
             ppf.resolve_intents(cfg, "x")
+
+    def test_keep_cancels_only_the_drop_it_overlaps(self):
+        scoring = {**copy.deepcopy(SCORING), "drop_title_patterns": ["^Show HN:", "hiring"],
+                   "keep_title_patterns": ["^Show HN:"]}
+        recs = [row("hackernews", 1, "b", title="Show HN: A tool for runners"),
+                row("hackernews", 2, "b", title="Show HN: Widgetco (we are hiring)")]
+        rows, _ = ms.rank(recs, scoring, mode="search")
+        self.assertEqual([r["title"] for r in rows], ["Show HN: A tool for runners"])
 
     def test_rank_keep_list_works_for_any_title(self):
         scoring = {**copy.deepcopy(SCORING), "drop_title_patterns": ["^Promo:"], "keep_title_patterns": ["^Promo: tool"]}

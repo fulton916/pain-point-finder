@@ -133,9 +133,7 @@ def drop_by_title(records: list[dict], patterns: list[re.Pattern], merge_log: li
     --intent preset, issue #74: supply and compare keep "Show HN:" posts) is never dropped."""
     kept = []
     for rec in records:
-        hit = next((p for p in patterns if p.search(rec["title"])), None)
-        if hit is not None and any(k.search(rec["title"]) for k in keep or ()):
-            hit = None
+        hit = next((p for p in patterns if _drops(p, rec["title"], keep or ())), None)
         if hit is None:
             kept.append(rec)
             continue
@@ -156,7 +154,9 @@ def drop_by_title(records: list[dict], patterns: list[re.Pattern], merge_log: li
 # ---------- repeated text (issue #74) ----------
 
 _LINK = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
-_LEADING_LABEL = re.compile(r"^\s*\[[^\]]*\]\s*")
+# A YouTube body starts with `[video title (channel)] `; the title may hold brackets of its own
+# ("Salesforce [2024] Tutorial"), so the label ends at the first `)] `, else at the first `]`.
+_LEADING_LABEL = re.compile(r"^\s*\[(?:.*?\)\]|[^\]]*\])\s*")
 REPEATED_KEY_CHARS = 200   # characters of the normalized body that must match
 REPEATED_MIN_CHARS = 40    # a shorter normalized body ("great video!") is never collapsed
 REPEATED_REASON = "repeated_text"
@@ -210,6 +210,20 @@ def collapse_repeated(records: list[dict], sources: list[str], merge_log: list[d
                 "detail": f"{len(recs)} rows share: {key[:80]}",
             })
     return [r for r in records if id(r) not in folded]
+
+
+def _drops(pattern: re.Pattern, title: str, keep) -> bool:
+    """True when `pattern` matches the title and no keep pattern matches the same stretch of it: `^Show HN:`
+    kept for supply cancels the `^Show HN:` drop, but not a separate drop pattern matching "hiring" later
+    in the same title."""
+    m = pattern.search(title)
+    if m is None:
+        return False
+    for k in keep:
+        km = k.search(title)
+        if km is not None and km.start() < max(m.end(), m.start() + 1) and m.start() < max(km.end(), km.start() + 1):
+            return False
+    return True
 
 
 def dedupe(records: list[dict], scoring: dict, merge_log: list[dict]) -> list[Group]:
@@ -471,9 +485,11 @@ def score_group(g: Group, scoring: dict, as_of: datetime, mode: str = "sweep") -
     label = label_for(len(sources), top_pct, months, sources, scoring, tier, waive)
     repeated = max((m.get("_repeated", 0) for m in members), default=0)
     if repeated:
-        # Issue #74: one text posted N times is one voice, so the row never rises above Anecdotal.
+        # Issue #74: one text posted N times is one voice, so the row never rises above Anecdotal, unless the
+        # same item was also found in another source (the 2+ sources rule wins there).
         status = f"{status}; repeated ({repeated})" if status else f"repeated ({repeated})"
-        label = "Anecdotal"
+        if len(sources) == 1:
+            label = "Anecdotal"
 
     row = {
         "title": best["title"],
