@@ -34,7 +34,7 @@ You pick the intent from the question's wording; the tool never guesses. Pass it
 | The question sounds like | Intent | Sources it asks | Strong means |
 |---|---|---|---|
 | "do people struggle with", "is X a real pain point", "what do users complain about" | `pain` | `hn,gh,se` (the plain default) | widely felt |
-| "is there demand for", "would people pay for", "do people want", "is anyone asking for" | `demand` | `rd,gd,ie` | widely wanted |
+| "is there demand for", "would people pay for", "do people want", "is anyone asking for" | `demand` | `rd,gd,ie` (`ie` is Salesforce's IdeaExchange: for another topic pass `--sources rd,gd`) | widely wanted |
 | "what's the best free tool for", "what do people use for", "free resources for", "skill packs for" | `supply` | `gr,rd,hn` | widely used (stars) |
 | "how do people usually", "best practice for", "how to structure", "what's the right way to" | `howto` | `se,rd,yt`; answered questions are **not** weighed down | a common question |
 | "X vs Y", "alternatives to X", "switched from X", "X or Y for" | `compare` | `rd,gr,yt` | widely discussed or used |

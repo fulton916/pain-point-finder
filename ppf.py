@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -126,6 +127,10 @@ def resolve_intents(cfg: dict, text: str | None) -> dict | None:
     if text is None:
         return None
     presets = (cfg.get("search") or {}).get("intents") or {}
+    if not isinstance(presets, dict):
+        raise ValueError("config.yaml search.intents must map each intent name to its preset")
+    # Names match ignoring case, as the typed --intent does.
+    presets = {str(k).strip().lower(): v for k, v in presets.items()}
     choices = ", ".join(presets) or "(none: config.yaml has no search.intents)"
     names: list[str] = []
     for part in text.split(","):
@@ -153,7 +158,11 @@ def resolve_intents(cfg: dict, text: str | None) -> dict | None:
         src = preset.get("sources") or []
         if not isinstance(src, list):
             raise ValueError(f"{where}.sources must be a list of source short names")
-        for short in (parse_sources(",".join(str(s) for s in src)) if src else []):
+        try:
+            shorts = parse_sources(",".join(str(s) for s in src)) if src else []
+        except ValueError as e:
+            raise ValueError(f"{where}.sources: {e}") from None
+        for short in shorts:
             if short not in sources:
                 sources.append(short)
         sw = preset.get("status_weights") or {}
@@ -164,10 +173,13 @@ def resolve_intents(cfg: dict, text: str | None) -> dict | None:
                 value = float(w)
             except (TypeError, ValueError):
                 value = -1.0
-            if value < 0:
+            if not (math.isfinite(value) and value >= 0):
                 raise ValueError(f"{where}.status_weights.{status} is {w!r}; must be a number >= 0")
             weights[str(status).strip().lower()] = value
-        trend = trend or bool(preset.get("trend"))
+        t = preset.get("trend", False)
+        if not isinstance(t, bool):
+            raise ValueError(f"{where}.trend is {t!r}; must be true or false (unquoted)")
+        trend = trend or t
         line = str(preset.get("legend") or "").strip()
         if not line:
             raise ValueError(f"{where}.legend is missing: one line saying what Strong means for this intent")

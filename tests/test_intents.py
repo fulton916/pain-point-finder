@@ -213,6 +213,25 @@ class UnknownIntent(unittest.TestCase):
         cfg["search"]["intents"]["bad"] = {"sources": ["hn"], "legend": "x", "status_weights": {"answered": -1}}
         with self.assertRaisesRegex(ValueError, "must be a number >= 0"):
             ppf.resolve_intents(cfg, "bad")
+        cfg["search"]["intents"]["bad"] = {"sources": ["hn"], "legend": "x", "status_weights": {"answered": float("nan")}}
+        with self.assertRaisesRegex(ValueError, "must be a number >= 0"):
+            ppf.resolve_intents(cfg, "bad")
+        cfg["search"]["intents"]["bad"] = {"sources": ["hn"], "legend": "x", "trend": "false"}
+        with self.assertRaisesRegex(ValueError, "trend is 'false'; must be true or false"):
+            ppf.resolve_intents(cfg, "bad")
+
+    def test_preset_source_error_names_the_preset(self):
+        cfg = {"search": {"intents": {"demand": {"sources": ["rd", "gdx"], "legend": "x"}}}}
+        with self.assertRaisesRegex(ValueError, r"search.intents.demand.sources: unknown source 'gdx'"):
+            ppf.resolve_intents(cfg, "demand")
+
+    def test_intents_must_be_a_mapping(self):
+        with self.assertRaisesRegex(ValueError, "search.intents must map"):
+            ppf.resolve_intents({"search": {"intents": ["pain"]}}, "pain")
+
+    def test_preset_names_match_ignoring_case(self):
+        cfg = {"search": {"intents": {"HowTo": {"sources": ["se"], "legend": "x"}}}}
+        self.assertEqual(ppf.resolve_intents(cfg, "howto")["sources"], ["se"])
 
 
 if __name__ == "__main__":
