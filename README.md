@@ -1,6 +1,6 @@
-# Pain Point Finder
+# Pain Point Finder: evidence for research questions
 
-An on-demand evidence tool. Ask it one question and it returns real user discussion about that question, with vote counts, from free APIs: Hacker News, GitHub issues and Discussions, Stack Exchange, Reddit (through the Arctic Shift archive), Bluesky, YouTube comments, App Store reviews and a hand-made IdeaExchange CSV, plus GitHub repositories with their stars, for finding the free tools and packs people use. Each result comes with its score, comment count, date, status and link, ranked and labeled so you can tell a widely felt pain point from one person's gripe.
+An on-demand evidence tool for research questions: is this a real problem, is there demand, what do people use, how do people do it, X or Y, what do one product's users say, is interest growing. Ask it one question and it returns real user discussion about that question, with vote counts, from free APIs: Hacker News, GitHub issues and Discussions, Stack Exchange, Reddit (through the Arctic Shift archive), Bluesky, YouTube comments, App Store reviews and a hand-made IdeaExchange CSV, plus GitHub repositories with their stars, for finding the free tools and packs people use. Each result comes with its score, comment count, date, status and link, ranked and labeled so you can tell a widely felt pain point (or a widely used tool, or a common question) from one person's gripe. `--intent` says which kind of question you are asking.
 
 It is built to be called by Claude sessions in other projects (through the skill in `docs/skill/`) and by hand from PowerShell. It also keeps the original **sweep mode**, which scans a whole topic (default: Salesforce) and writes a ranked CSV.
 
@@ -124,7 +124,8 @@ python ppf.py search "flow fault path email" --sources hn,gh,se --since 24m --li
 
 | Flag | What it does | Default (from `config.yaml`, section `search`) |
 |---|---|---|
-| `--sources hn,gh,se,rd,bs,yt,as,gd,gr,ie` | Which sources to ask. For a topic outside software add `rd` (Reddit), `bs` (Bluesky) and, with a key, `yt` (YouTube comments); for a consumer product or app add `as` (App Store reviews); for a developer tool or open-source project add `gd` (GitHub Discussions); to find the free tools or packs people use for a job add `gr` (GitHub repositories, by stars). | `hn,gh,se` |
+| `--intent supply,howto` | What kind of research question this is (see "Intents" below): `pain`, `demand`, `supply`, `howto`, `compare`, `product`, `trend`. Picks the sources, may change status weights, and prints a legend line saying what Strong means. A comma list asks the union of the sources. An unknown name stops with exit code 2. | none: today's plain search |
+| `--sources hn,gh,se,rd,bs,yt,as,gd,gr,ie` | Which sources to ask. For a topic outside software add `rd` (Reddit), `bs` (Bluesky) and, with a key, `yt` (YouTube comments); for a consumer product or app add `as` (App Store reviews); for a developer tool or open-source project add `gd` (GitHub Discussions); to find the free tools or packs people use for a job add `gr` (GitHub repositories, by stars). Replaces the `--intent` sources when both are given. | the `--intent` sources, else `hn,gh,se` |
 | `--since 24m` | How far back: `24m` months, `30d` days, `8w` weeks, `2y` years, or `YYYY-MM-DD`. | `24m` |
 | `--format md`, `compact` or `json` | Readable markdown with a snippet under each row; `compact` for one line per row (label, source, score, date, status, title and link, pipe-separated, no snippet; what a Claude session should ask for); `json` for programs. | `md` |
 | `--limit N` | Rows to print in each kind's block (see "Row kinds" below). | `30` |
@@ -135,6 +136,26 @@ python ppf.py search "flow fault path email" --sources hn,gh,se --since 24m --li
 | `--site cooking` | Stack Exchange only: which site to search, by its API name (`salesforce`, `cooking`, `stackoverflow`, `serverfault`, ...). Without it the question picks the site (see below). | picked from the question |
 | `--subreddits sysadmin,devops` | Reddit only: which subreddits to search. Without it the question picks them (see below). The archive has no all-of-Reddit keyword search. | picked from the question |
 | `--apps 426826309,387771637` | App Store only: which apps to read, by the number after `id` in an apps.apple.com link. Without it the iTunes Search API picks up to 3 apps from the words, and the header names them. | picked from the question |
+
+### Intents
+
+`--intent` names the kind of research question; each name is a preset in `config.yaml` under `search.intents` (issue #68). A Claude caller picks it from the question's wording (the skill has the table); the tool never guesses.
+
+| Intent | For questions like | Sources | Other changes | Legend: Strong means |
+|---|---|---|---|---|
+| `pain` | "is X a real pain point?" | `hn,gh,se` | none | widely felt |
+| `demand` | "is there demand for X?" | `rd,gd,ie` | none | widely wanted |
+| `supply` | "what do people use for X?", "best free tool for X?" | `gr,rd,hn` | none | widely used (stars) |
+| `howto` | "how do people usually do X?" | `se,rd,yt` | `answered` is not weighed down (weight 1.0 instead of 0.5) | a common question |
+| `compare` | "X vs Y?", "alternatives to X?" | `rd,gr,yt` | none | widely discussed or used |
+| `product` | "what do users say about X?" | `as,gh,gd,rd` | none (add `--apps` or `--repos`) | many of its users say it |
+| `trend` | "is interest in X growing?" | none of its own: the other intents' sources, else `hn,gh,se` | turns on `--trend` | counts, not labels |
+
+```powershell
+python ppf.py search "dashboard design skill" --intent supply,howto --format compact
+```
+
+Several intents ask the union of their sources, in the order named, and apply every intent's weight changes. The header gets one line, `Intent: supply, howto. supply: Strong = widely used (...). howto: Strong = a common question; ...`, and JSON `meta` gets `intents`, `legend` and `status_weights_changed`. `--sources` replaces the sources but keeps the rest. Without `--intent` nothing changes: `default_sources`, no legend line, the same output as before. The starting sources follow the 2026-12-05 evaluation, cut to the sources that exist today; `pain` uses `hn,gh,se` (not `hn,gh,se,rd`) so that `--intent pain` asks what a plain search asks.
 
 The sources are asked all at once, one thread each, so a question takes about as long as its slowest source (the Reddit archive, a minute or two with retries) instead of the sum. Each collector keeps its own delays and retries, so this breaks no rate limit. The header lists the sources in the order you gave them, whichever answered first, and the local store is written after every source has answered.
 
