@@ -33,6 +33,12 @@ search:
   #   status_weights replaces scoring.status_weights entries for this search (matched ignoring case)
   #   trend          true adds the --trend lines
   #   legend         one line printed in the header: what Strong means for this kind of question
+  #   keep_title_patterns  titles matching these are kept even when scoring.drop_title_patterns would drop
+  #                  them (issue #74: a "Show HN:" post is noise for a pain question but evidence of what
+  #                  exists for supply and compare). Matched anywhere in the title, ignoring case.
+  # A source named in a preset may be skipped for a question that does not fit it: ie (IdeaExchange) runs
+  # from an intent only when the question has a word from ideaexchange.match_words (issue #74); an explicit
+  # --sources ie always runs.
   # Starting sources come from the 2026-12-05 evaluation, cut to the sources that exist today (HN
   # comments and package downloads are not sources yet). pain is default_sources (hn, gh, se), not the
   # evaluation's hn, gh, se, rd, so that --intent pain asks what a plain search asks.
@@ -45,6 +51,7 @@ search:
       legend: "demand: Strong = widely wanted (many people ask for it or vote for the idea)."
     supply:
       sources: [gr, rd, hn]
+      keep_title_patterns: ["^Show HN:", "^Launch HN:"]
       legend: "supply: Strong = widely used (stars count people who use or watch a tool, not a problem's size)."
     howto:
       sources: [se, rd, yt]
@@ -54,6 +61,7 @@ search:
       legend: "howto: Strong = a common question; answered rows are not weighed down."
     compare:
       sources: [rd, gr, yt]
+      keep_title_patterns: ["^Show HN:", "^Launch HN:"]
       legend: "compare: Strong = widely discussed or used; read the rows that name both options."
     product:
       sources: [as, gh, gd, rd]
@@ -464,6 +472,12 @@ ideaexchange:
   csv_path: data/ideaexchange.csv
   # Clearly labeled made-up rows used only to test the importer.
   sample_csv_path: data/ideaexchange.sample.csv
+  # Search mode (issue #74): when ie comes from an --intent preset (demand), it is asked only if the question
+  # has one of these words (whole words, ignoring case; an entry with spaces must appear as that phrase).
+  # The CSV holds Salesforce ideas only, so "dashboard" alone would show Salesforce ideas, maybe as Strong.
+  # Otherwise the header says `ideaexchange skipped: ...`. An explicit --sources ie always runs. The words are
+  # the Salesforce keys of stackexchange.sites and reddit.topics (`flow` left out: it means many things).
+  match_words: [salesforce, sfdc, apex, soql, lwc, trailhead]
 
 scoring:
   # Weight halves every this many months since last activity.
@@ -518,6 +532,12 @@ scoring:
   # source keeps the rule.
   strong_without_activity:
     - ideaexchange
+  # Search mode (issue #74): inside one of these sources, rows whose bodies match (the first 200 characters
+  # after removing a leading [label], links and case, and squeezing spaces; 40+ characters) are one text
+  # posted again, often promotion, so they fold into one row: the highest score, status `repeated (N)`,
+  # never above Anecdotal, each fold in the merge log. A deliberate, narrow exception to the issue #44 rule
+  # that two rows from one source with different URLs are different reports; other sources are unchanged.
+  repeated_text_sources: [youtube, bluesky]
   source_thresholds:
     github:        {moderate: 5,   strong: 20}    # reactions
     github_discussions: {moderate: 5, strong: 20} # upvotes (issue #33). Checked 2026-11-27 with in:title over 24 months:

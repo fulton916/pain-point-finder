@@ -34,10 +34,10 @@ You pick the intent from the question's wording; the tool never guesses. Pass it
 | The question sounds like | Intent | Sources it asks | Strong means |
 |---|---|---|---|
 | "do people struggle with", "is X a real pain point", "what do users complain about" | `pain` | `hn,gh,se` (the plain default) | widely felt |
-| "is there demand for", "would people pay for", "do people want", "is anyone asking for" | `demand` | `rd,gd,ie` (`ie` is Salesforce's IdeaExchange: for another topic pass `--sources rd,gd`) | widely wanted |
-| "what's the best free tool for", "what do people use for", "free resources for", "skill packs for" | `supply` | `gr,rd,hn` | widely used (stars) |
+| "is there demand for", "would people pay for", "do people want", "is anyone asking for" | `demand` | `rd,gd,ie` (`ie` is Salesforce's IdeaExchange, asked only when the question has a word from `ideaexchange.match_words`, such as `salesforce`; otherwise the header says `ideaexchange skipped: no IdeaExchange topic word in the question ...`) | widely wanted |
+| "what's the best free tool for", "what do people use for", "free resources for", "skill packs for" | `supply` | `gr,rd,hn`; keeps `Show HN:` and `Launch HN:` posts (other searches drop them) | widely used (stars) |
 | "how do people usually", "best practice for", "how to structure", "what's the right way to" | `howto` | `se,rd,yt`; answered questions are **not** weighed down | a common question |
-| "X vs Y", "alternatives to X", "switched from X", "X or Y for" | `compare` | `rd,gr,yt` | widely discussed or used |
+| "X vs Y", "alternatives to X", "switched from X", "X or Y for" | `compare` | `rd,gr,yt`; keeps `Show HN:` and `Launch HN:` posts | widely discussed or used |
 | "what do users say about <product>", "complaints about the <app>", "reviews of" | `product` | `as,gh,gd,rd`; add `--apps` or `--repos` to pin the product | many of its users say it |
 | "is interest in X growing", "is X new", "is it getting worse", "has it died down" | `trend` | the other intents' sources, else `hn,gh,se`; turns on `--trend` | (counts, not labels) |
 
@@ -112,10 +112,12 @@ Every row has a **kind**, set by its source (issue #67), and the output prints o
 
 | Kind | Heading | Sources | What the score counts |
 |---|---|---|---|
-| `complaint` | What people complain about or ask for | `gh`, `gd`, `ie`, `as`, `rd`, `bs`, `yt` | people who share a problem or want a change |
+| `complaint` | What people complain about or ask for | `gh`, `gd`, `ie`, `as`, `rd` | people who share a problem or want a change |
 | `question` | What people ask how to do | `se` | people asking how to do something |
 | `adoption` | What people use | `gr` | people who use or watch a tool (stars) |
-| `discussion` | What people discuss | `hn` | attention a story got (points, comments) |
+| `discussion` | What people discuss | `hn`, `bs`, `yt` | attention a story, post or comment got (points, likes, comments) |
+
+YouTube comments and Bluesky posts are discussion (issue #74): many are praise, jokes, news or promotion. Quote one as a complaint only when its text says so. Inside one YouTube or Bluesky result, the same text posted several times (the first 200 characters match once links, case, spacing and the video label are set aside) is folded into one row with the status `repeated (N)`, never above Anecdotal: treat it as one voice, usually promotion, not N people.
 
 Blocks come in that order. Adoption rows get no recency decay (stars do not fade, and a finished tool needs no pushes: a 67k-star repository pushed 14 months ago ranks above a 26k-star one pushed last week); instead a repository not pushed for 24+ months (`scoring.adoption_stale_months`) shows the status `stale`, and an archived one keeps `archived`. A row merged from sources of two kinds takes the first of them in block order (a GitHub issue merged with a Hacker News story stays a complaint). Sweep mode has no kinds. Report each block as what it is: a complaint block is evidence of a problem, a question block of a common how-to, an adoption block of what people use, a discussion block of attention. Do not add the blocks up into one measure of a problem.
 
@@ -169,12 +171,13 @@ The order is the tool's ranking: one block per kind (see "Reading the compact ou
 | `intents`, `legend`, `status_weights_changed` | Only with `--intent`: the intents in the order given, their legend lines (what Strong means), and the status weights they replaced (`{"answered": 1.0}` for `howto`). |
 | `generated` | When, in UTC. |
 | `requests_sent` | Network requests this run made. `0` means everything came from the cache. |
-| `per_source` | One entry per source: `{"records": N, "from_cache": true/false}`, plus `"error": "<reason>"` when that source failed. |
+| `per_source` | One entry per source: `{"records": N, "from_cache": true/false}`, plus `"error": "<reason>"` when that source failed, or `"skipped": true` with a `note` when an intent named it but the question does not fit it (IdeaExchange without a topic word). |
 | `records`, `rows`, `shown` | Records fetched, rows after dedupe, rows printed (in all blocks together). |
 | `kinds` | The kinds present, in block order, e.g. `["complaint", "adoption"]`. |
 | `per_kind` | Per kind: `{"heading": "What people use", "rows": N, "shown": N}`, rows after dedupe and rows printed in that block. |
 | `merges` | Rows merged as duplicates (same URL, or the same title in two different sources when it appears once in each; two rows from one source with different URLs are never merged, and a title that one source has twice or more never merges). |
-| `dropped` | Rows removed as noise by `scoring.drop_title_patterns`. |
+| `dropped` | Rows removed as noise by `scoring.drop_title_patterns` (`supply` and `compare` keep `Show HN:` and `Launch HN:` posts). |
+| `repeated`, `repeated_log` | Only when it happened: YouTube or Bluesky rows folded into another row of the same text (`repeated (N)`), and one entry per folded row. |
 | `store_totals` | How many records the local store holds per source, in total. |
 | `note` | Any source note first (which site Stack Exchange searched and why; which subreddits Reddit searched and why; a skipped subreddit; how many videos YouTube read and the quota spent, or that it was skipped for a missing key; which apps the App Store source read and why), then the ranking and labeling rules in one paragraph. Repeat it to the user when they ask how the order was decided. |
 | `trend`, `trend_outside` | Only with `--trend`. `trend` is per source an object of half-year labels to record counts, in order (`{"reddit": {"2024H2": 12, "2025H1": 31, "2025H2": 44}}`); `trend_outside` is per source the count of records with no date or dated outside the window. |

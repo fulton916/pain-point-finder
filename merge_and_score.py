@@ -13,7 +13,9 @@ Two modes share this code (rank(..., mode=...)):
     search  one question (ppf.py search): too few rows for percentiles to mean anything, so labels
             come from raw score thresholds per source (config scoring.source_thresholds), raised by
             comment-count thresholds where configured (scoring.comment_thresholds), and rows are
-            ordered by label first, then by final score (issue #66). Each row also carries its kind
+            ordered by label first, then by final score (issue #66). Rows of one source in
+            scoring.repeated_text_sources whose bodies match are folded into one row first (issue #74,
+            collapse_repeated). Each row also carries its kind
             (issue #67: complaint, question, adoption, discussion, from its source module's KIND); rows
             are grouped by kind, ranked 1, 2, 3... inside each kind, and adoption rows (stars) get no
             recency decay and the status `stale` when idle for scoring.adoption_stale_months
@@ -123,12 +125,17 @@ class Group:
     kind: str | None = None    # search mode (issue #67): see rank(); None in sweep mode
 
 
-def drop_by_title(records: list[dict], patterns: list[re.Pattern], merge_log: list[dict]) -> list[dict]:
+def drop_by_title(records: list[dict], patterns: list[re.Pattern], merge_log: list[dict],
+                  keep: list[re.Pattern] | None = None) -> list[dict]:
     """Remove rows whose title matches a scoring.drop_title_patterns entry. Every drop is logged
-    with reason dropped_title_pattern; the pattern that matched goes in the detail column."""
+    with reason dropped_title_pattern; the pattern that matched goes in the detail column.
+    A title that matches a `keep` pattern (scoring.keep_title_patterns, set for this search by an
+    --intent preset, issue #74: supply and compare keep "Show HN:" posts) is never dropped."""
     kept = []
     for rec in records:
         hit = next((p for p in patterns if p.search(rec["title"])), None)
+        if hit is not None and any(k.search(rec["title"]) for k in keep or ()):
+            hit = None
         if hit is None:
             kept.append(rec)
             continue
@@ -144,6 +151,65 @@ def drop_by_title(records: list[dict], patterns: list[re.Pattern], merge_log: li
             "detail": hit.pattern,
         })
     return kept
+
+
+# ---------- repeated text (issue #74) ----------
+
+_LINK = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+_LEADING_LABEL = re.compile(r"^\s*\[[^\]]*\]\s*")
+REPEATED_KEY_CHARS = 200   # characters of the normalized body that must match
+REPEATED_MIN_CHARS = 40    # a shorter normalized body ("great video!") is never collapsed
+REPEATED_REASON = "repeated_text"
+
+
+def repeated_key(body: str) -> str:
+    """The text two rows must share to count as the same comment posted again: the body without a leading
+    `[label]` (a YouTube body starts with `[video title (channel)]`, which differs from video to video),
+    lower-cased, links removed and whitespace squeezed, cut to REPEATED_KEY_CHARS. Empty when that is
+    shorter than REPEATED_MIN_CHARS."""
+    text = _LINK.sub(" ", _LEADING_LABEL.sub("", body or "", count=1).lower())
+    text = " ".join(text.split())[:REPEATED_KEY_CHARS]
+    return text if len(text) >= REPEATED_MIN_CHARS else ""
+
+
+def collapse_repeated(records: list[dict], sources: list[str], merge_log: list[dict]) -> list[dict]:
+    """Search mode (issue #74): inside one source named in scoring.repeated_text_sources (YouTube, Bluesky),
+    rows whose bodies give the same repeated_key are one comment posted again (promotion, a bot, a copy-paste
+    campaign), so they become one row: the highest score is kept (then the URL, for a stable choice) and
+    carries `_repeated` = how many rows there were; score_group marks it `repeated (N)` and caps it at
+    Anecdotal. Each folded row is logged with reason repeated_text.
+    This is a deliberate, narrow exception to the issue #44 rule that two records from the same source with
+    different URLs are different reports; every other source is left as it is."""
+    wanted = set(sources)
+    if not wanted:
+        return records
+    groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for rec in records:
+        key = repeated_key(rec.get("body", "")) if rec["source"] in wanted else ""
+        if key:
+            groups[(rec["source"], key)].append(rec)
+    folded: set[int] = set()
+    for (_source, key), recs in groups.items():
+        if len(recs) < 2:
+            continue
+        keep = max(recs, key=lambda r: (r["score"] if r["score"] != "" else -1, r["url"]))
+        keep["_repeated"] = len(recs)
+        for r in recs:
+            if r is keep:
+                continue
+            folded.add(id(r))
+            merge_log.append({
+                "reason": REPEATED_REASON,
+                "similarity": "",
+                "kept_source": keep["source"],
+                "kept_url": keep["url"],
+                "kept_title": keep["title"],
+                "merged_source": r["source"],
+                "merged_url": r["url"],
+                "merged_title": r["title"],
+                "detail": f"{len(recs)} rows share: {key[:80]}",
+            })
+    return [r for r in records if id(r) not in folded]
 
 
 def dedupe(records: list[dict], scoring: dict, merge_log: list[dict]) -> list[Group]:
@@ -402,6 +468,12 @@ def score_group(g: Group, scoring: dict, as_of: datetime, mode: str = "sweep") -
     final = (top_pct * recency + comment_bonus + cross_bonus) * status_weight(status, scoring)
     tier = search_tier(members, scoring) if mode == "search" else None
     waive = activity_waived(members, scoring) if mode == "search" else False
+    label = label_for(len(sources), top_pct, months, sources, scoring, tier, waive)
+    repeated = max((m.get("_repeated", 0) for m in members), default=0)
+    if repeated:
+        # Issue #74: one text posted N times is one voice, so the row never rises above Anecdotal.
+        status = f"{status}; repeated ({repeated})" if status else f"repeated ({repeated})"
+        label = "Anecdotal"
 
     row = {
         "title": best["title"],
@@ -413,7 +485,7 @@ def score_group(g: Group, scoring: dict, as_of: datetime, mode: str = "sweep") -
         "comments": comments,
         "latest_activity": latest.date().isoformat() if latest else "",
         "status": status,
-        "evidence_label": label_for(len(sources), top_pct, months, sources, scoring, tier, waive),
+        "evidence_label": label,
         "final_score": final,  # rounded in rank() after sorting, so tiny scores still order correctly
     }
     if kind is not None:
@@ -428,7 +500,8 @@ def default_source_names() -> set[str]:
 
 
 # The scoring tables keyed by source name (issue #72: a misspelled name there was ignored without a word).
-SOURCE_KEYED_TABLES = ("source_thresholds", "comment_thresholds", "label_caps", "strong_without_activity")
+SOURCE_KEYED_TABLES = ("source_thresholds", "comment_thresholds", "label_caps", "strong_without_activity",
+                       "repeated_text_sources")
 
 
 def check_source_names(scoring: dict, known: set[str]) -> None:
@@ -473,20 +546,30 @@ def validate_scoring(scoring: dict, known_sources: set[str] | None = None) -> li
     waived = scoring.get("strong_without_activity") or []
     if not isinstance(waived, list) or not all(isinstance(s, str) and s.strip() for s in waived):
         raise SystemExit(f"config.yaml scoring.strong_without_activity must be a list of source names (one `- name` per line), got {waived!r}")
+    repeated = scoring.get("repeated_text_sources") or []
+    if not isinstance(repeated, list) or not all(isinstance(s, str) and s.strip() for s in repeated):
+        raise SystemExit(f"config.yaml scoring.repeated_text_sources must be a list of source names (one `- name` per line), got {repeated!r}")
     if known_sources is not None:
         check_source_names(scoring, known_sources)
-    raw_patterns = scoring.get("drop_title_patterns") or []
+    compile_patterns(scoring, "keep_title_patterns")
+    return compile_patterns(scoring, "drop_title_patterns")
+
+
+def compile_patterns(scoring: dict, key: str) -> list[re.Pattern]:
+    """scoring.<key> (drop_title_patterns, or keep_title_patterns from an --intent preset) compiled, matched
+    anywhere in the title, ignoring case. A malformed list stops the run with a message naming the entry."""
+    raw_patterns = scoring.get(key) or []
     if not isinstance(raw_patterns, list):
-        raise SystemExit(f"config.yaml scoring.drop_title_patterns must be a list of strings (one `- \"pattern\"` per line), got {raw_patterns!r}")
+        raise SystemExit(f"config.yaml scoring.{key} must be a list of strings (one `- \"pattern\"` per line), got {raw_patterns!r}")
     patterns = []
     for i, pat in enumerate(raw_patterns):
         # A blank `-` line reads as None and an empty string matches every title: both are mistakes.
         if not isinstance(pat, str) or not pat.strip():
-            raise SystemExit(f"config.yaml scoring.drop_title_patterns entry {i + 1} is {pat!r}; each entry must be a non-empty string")
+            raise SystemExit(f"config.yaml scoring.{key} entry {i + 1} is {pat!r}; each entry must be a non-empty string")
         try:
             patterns.append(re.compile(pat, re.IGNORECASE))
         except re.error as e:
-            raise SystemExit(f"config.yaml scoring.drop_title_patterns entry {i + 1} ({pat!r}) is not a valid regular expression: {e}") from None
+            raise SystemExit(f"config.yaml scoring.{key} entry {i + 1} ({pat!r}) is not a valid regular expression: {e}") from None
     return patterns
 
 
@@ -520,9 +603,14 @@ def rank(records: list[dict], scoring: dict, as_of: datetime | None = None, mode
     if mode not in MODES:
         raise ValueError(f"mode must be one of {MODES}, got {mode!r}")
     patterns = validate_scoring(scoring)
+    keep = compile_patterns(scoring, "keep_title_patterns")
     records = [dict(r) for r in records]  # don't mutate the caller's data
     merge_log: list[dict] = []
-    records = drop_by_title(records, patterns, merge_log)  # first, so dropped rows affect nothing below
+    records = drop_by_title(records, patterns, merge_log, keep)  # first, so dropped rows affect nothing below
+    if mode == "search":
+        # Before the percentiles, so copies of one comment do not push the source's other rows down.
+        # Search mode only: sweep mode is frozen (issue #74).
+        records = collapse_repeated(records, scoring.get("repeated_text_sources") or [], merge_log)
     if as_of is None:
         # Unparseable fetched_at values are skipped; max() over a datetime and None raises TypeError (#56).
         fetched = [d for d in (parse_date(r.get("fetched_at")) for r in records) if d is not None]

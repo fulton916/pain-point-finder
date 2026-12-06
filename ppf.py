@@ -31,6 +31,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -125,14 +126,16 @@ def parse_sources(text: str) -> list[str]:
     return names
 
 
-INTENT_KEYS = {"sources", "status_weights", "trend", "legend"}
+INTENT_KEYS = {"sources", "status_weights", "trend", "legend", "keep_title_patterns"}
 
 
 def resolve_intents(cfg: dict, text: str | None) -> dict | None:
-    """`--intent pain,supply` -> {"names", "sources", "status_weights", "trend", "legend"} from the presets in
+    """`--intent pain,supply` -> {"names", "sources", "status_weights", "trend", "legend", "keep_title_patterns"} from
+    the presets in
     config.yaml search.intents (issue #68). None when no --intent was given, so a plain search stays as it was.
     Sources are the union in the order named; status_weights merge (a later intent wins on the same status,
-    keys lower-cased); trend is on if any intent turns it on; legend is one line per intent.
+    keys lower-cased); trend is on if any intent turns it on; legend is one line per intent; keep_title_patterns
+    is the union (issue #74: supply and compare keep the "Show HN:" posts drop_title_patterns removes).
     A name not in search.intents, or a preset that is malformed, raises ValueError (exit code 2)."""
     if text is None:
         return None
@@ -157,6 +160,7 @@ def resolve_intents(cfg: dict, text: str | None) -> dict | None:
     weights: dict[str, float] = {}
     trend = False
     legend: list[str] = []
+    keep: list[str] = []
     for name in names:
         preset = presets[name] or {}
         where = f"config.yaml search.intents.{name}"
@@ -194,7 +198,18 @@ def resolve_intents(cfg: dict, text: str | None) -> dict | None:
         if not line:
             raise ValueError(f"{where}.legend is missing: one line saying what Strong means for this intent")
         legend.append(line)
-    return {"names": names, "sources": sources, "status_weights": weights, "trend": trend, "legend": legend}
+        kp = preset.get("keep_title_patterns") or []
+        if not isinstance(kp, list) or not all(isinstance(p, str) and p.strip() for p in kp):
+            raise ValueError(f"{where}.keep_title_patterns must be a list of non-empty strings, got {kp!r}")
+        for p in kp:
+            try:
+                re.compile(p)
+            except re.error as e:
+                raise ValueError(f"{where}.keep_title_patterns entry {p!r} is not a valid regular expression: {e}") from None
+            if p not in keep:
+                keep.append(p)
+    return {"names": names, "sources": sources, "status_weights": weights, "trend": trend, "legend": legend,
+            "keep_title_patterns": keep}
 
 
 def with_status_weights(scoring: dict, overrides: dict[str, float]) -> dict:
@@ -204,6 +219,46 @@ def with_status_weights(scoring: dict, overrides: dict[str, float]) -> dict:
         return scoring
     kept = {k: v for k, v in (scoring.get("status_weights") or {}).items() if str(k).strip().lower() not in overrides}
     return {**scoring, "status_weights": {**kept, **overrides}}
+
+
+def intent_scoring(scoring: dict, intent: dict | None) -> dict:
+    """The scoring table for this search: the intent's status weights and keep_title_patterns applied to a
+    copy (issue #68, #74); config.yaml's table itself is never changed."""
+    if not intent:
+        return scoring
+    scoring = with_status_weights(scoring, intent.get("status_weights") or {})
+    if intent.get("keep_title_patterns"):
+        scoring = {**scoring, "keep_title_patterns": list(intent["keep_title_patterns"])}
+    return scoring
+
+
+# Issue #74: a source module may name a config section whose `match_words` list says which questions fit it.
+# Such a source, when it comes from an --intent preset, runs only if the question has one of the words.
+def fits_question(cfg: dict, short: str, query: str) -> bool:
+    """True when source `short` has no match_words rule, or the question holds one of its words (whole words,
+    ignoring case; an entry with spaces must appear as that phrase)."""
+    section = getattr(SOURCES[short], "MATCH_WORDS_SECTION", None)
+    if not section:
+        return True
+    words = (cfg.get(section) or {}).get("match_words") or []
+    if not isinstance(words, list):
+        raise ValueError(f"config.yaml {section}.match_words must be a list of words")
+    text = f" {' '.join(_WORD_SPLIT.split(query.lower()))} "
+    for w in words:
+        phrase = " ".join(_WORD_SPLIT.split(str(w).lower())).strip()
+        if phrase and f" {phrase} " in text:
+            return True
+    return False
+
+
+_WORD_SPLIT = re.compile(r"[^\w]+")
+
+
+def skip_note(short: str) -> str:
+    """The header sentence for a source an intent named but the question does not fit (issue #74)."""
+    mod = SOURCES[short]
+    return (f"{mod.SOURCE} skipped: no {getattr(mod, 'MATCH_WORDS_LABEL', mod.SOURCE)} topic word in the question "
+            f"({mod.MATCH_WORDS_SECTION}.match_words); pass --sources {short} to ask it anyway.")
 
 
 def intent_line(meta: dict) -> str:
@@ -276,9 +331,11 @@ def run_search(cfg: dict, query: str, sources: list[str], since_text: str, refre
                repos: list[str] | None, title_only: bool | None, store: Store | None = None,
                session: requests.Session | None = None, site: str | None = None,
                subreddits: list[str] | None = None, apps: list[str] | None = None, trend: bool = False,
-               intent: dict | None = None) -> dict:
+               intent: dict | None = None, skipped: list[str] | None = None) -> dict:
     """`intent` is resolve_intents()'s answer, or None for a plain search. The caller has already turned its
-    sources into `sources` and its trend into `trend`; here it changes the status weights and the header."""
+    sources into `sources` and its trend into `trend`; here it changes the status weights, the kept titles and
+    the header. `skipped` holds short names an intent named but the question does not fit (fits_question):
+    they are not asked, and the header says why (issue #74)."""
     # A misspelled source name in a scoring table stops the search before any request (issue #72).
     merge_and_score.validate_scoring(cfg["scoring"], source_names())
     try:
@@ -295,6 +352,10 @@ def run_search(cfg: dict, query: str, sources: list[str], since_text: str, refre
     try:
         all_records, per_source, source_notes = _fetch_all(cfg, query, sources, since, scope, refresh, store, session,
                                                            repos, title_only, site, subreddits, apps, now)
+        for short in skipped or []:
+            note = skip_note(short)
+            per_source[SOURCES[short].SOURCE] = {"records": 0, "from_cache": False, "skipped": True, "note": note}
+            source_notes.append(note)
         store_counts = store.counts()
     finally:
         if own_store:
@@ -381,8 +442,9 @@ def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, p
               trend, intent=None) -> dict:
     """Rank the records and build the result dict."""
     search_cfg = cfg.get("search", {})
-    # An intent may change what a status weighs (howto: an answered question is not weighed down).
-    scoring = with_status_weights(cfg["scoring"], intent["status_weights"]) if intent else cfg["scoring"]
+    # An intent may change what a status weighs (howto: an answered question is not weighed down) and which
+    # titles are kept (supply, compare: "Show HN:" posts, issue #74).
+    scoring = intent_scoring(cfg["scoring"], intent)
     if all_records:
         rows, merge_log = merge_and_score.rank(all_records, scoring, as_of=now, mode="search",
                                                kinds=source_kinds())
@@ -432,7 +494,8 @@ def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, p
             "shown": len(out_rows),
             "kinds": kinds_present,
             "per_kind": per_kind,
-            "merges": sum(1 for m in merge_log if m["reason"] != "dropped_title_pattern"),
+            "merges": sum(1 for m in merge_log if m["reason"] not in ("dropped_title_pattern",
+                                                                       merge_and_score.REPEATED_REASON)),
             "dropped": sum(1 for m in merge_log if m["reason"] == "dropped_title_pattern"),
             "store_totals": store_counts,
             "note": " ".join(source_notes + [
@@ -449,6 +512,12 @@ def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, p
         },
         "rows": out_rows,
     }
+    repeated = [m for m in merge_log if m["reason"] == merge_and_score.REPEATED_REASON]
+    if repeated:
+        # Issue #74: only when a fold happened, so other output is unchanged. Each entry is one folded row.
+        result["meta"]["repeated"] = len(repeated)
+        result["meta"]["repeated_log"] = [{k: m[k] for k in ("kept_source", "kept_url", "merged_url", "detail")}
+                                          for m in repeated]
     if intent:
         # Only with --intent, so a plain search prints exactly what it printed before issue #68.
         result["meta"]["intents"] = intent["names"]
@@ -524,12 +593,15 @@ def source_line(m: dict) -> str:
     for name, info in m["per_source"].items():
         if "error" in info:
             parts.append(f"{name} (failed: {info['error']})")
+        elif info.get("skipped"):
+            parts.append(info["note"].rstrip("."))  # "ideaexchange skipped: ..." names the source itself
         else:
             part = f"{name} ({info['records']} records, {'cache' if info['from_cache'] else 'fetched'}"
             # The note's sentences end in periods; inside the parentheses the last one is dropped.
             parts.append(part + (f"; {info['note'].rstrip('.')}" if info.get("note") else "") + ")")
     return (f"Sources: {'; '.join(parts)}. Since {m['since_date']} ({m['since']}). "
-            f"{m['records']} records, {m['rows']} after dedupe ({m['merges']} merges, {m.get('dropped', 0)} dropped), showing {m['shown']}. "
+            f"{m['records']} records, {m['rows']} after dedupe ({m['merges']} merges, {m.get('dropped', 0)} dropped"
+            f"{', %d repeated' % m['repeated'] if m.get('repeated') else ''}), showing {m['shown']}. "
             f"Requests sent: {m['requests_sent']}. Generated {m['generated']}.")
 
 
@@ -633,6 +705,12 @@ def cmd_search(args: argparse.Namespace, cfg: dict) -> int:
     # as trend) the default list.
     default = ",".join(search_cfg.get("default_sources", ["hn", "gh"]))
     sources = parse_sources(args.sources or (",".join(intent["sources"]) if intent and intent["sources"] else default))
+    skipped: list[str] = []
+    if intent and not args.sources:
+        # Issue #74: a source the intent named that does not fit the question (IdeaExchange holds one topic's
+        # ideas) is left out, and the header says so. An explicit --sources always asks what it names.
+        skipped = [s for s in sources if not fits_question(cfg, s, args.query)]
+        sources = [s for s in sources if s not in skipped]
     since_text = args.since or str(search_cfg.get("default_since", "24m"))
     limit = args.limit if args.limit is not None else int(search_cfg.get("limit", 30))
     repos = [r.strip() for r in args.repos.split(",") if r.strip()] if args.repos else None
@@ -649,7 +727,7 @@ def cmd_search(args: argparse.Namespace, cfg: dict) -> int:
     apps = sorted({a.strip().removeprefix("id") for a in args.apps.split(",") if a.strip()}) if args.apps else None
     result = run_search(cfg, args.query, sources, since_text, args.refresh, limit, repos, title_only, site=site,
                         subreddits=subreddits, apps=apps, trend=args.trend or bool(intent and intent["trend"]),
-                        intent=intent)
+                        intent=intent, skipped=skipped)
     # Looked up at call time, by name, so a test may replace a formatter on the module.
     formatter = {"md": format_md, "json": format_json, "compact": format_compact}[args.format]
     text = formatter(result)
