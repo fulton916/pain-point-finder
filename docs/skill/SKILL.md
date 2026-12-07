@@ -43,6 +43,8 @@ You pick the intent from the question's wording; the tool never guesses. Pass it
 
 Without `--intent` the search is the plain one (`hn,gh,se`, no legend line), the same as `--intent pain`. `--sources` still replaces the sources (for example `--intent howto --sources se,rd,bs` for a non-software how-to), but keeps the intent's weights, trend lines and legend. Pick sources for the topic too: for a non-software question add `rd` (Reddit), `bs` (Bluesky) and `yt` (YouTube comments); see the paragraph above. An unknown intent stops with exit code 2 and lists the valid names. The presets live in `config.yaml` under `search.intents`; do not edit them from another project.
 
+For a browser extension, or any product with no App Store app, do not use `as`: Apple then reads reviews of other apps whose names match loosely. Pass `--sources gh,gd,rd` instead, with `--repos` (the product's GitHub repository) and/or `--subreddits` (its subreddit), for example `--intent product --sources gh,gd,rd --subreddits chrome_extensions`.
+
 ## The command
 
 Run it with the project's own Python. No `cd` is needed: the tool finds its files from its own location.
@@ -60,6 +62,7 @@ If the project lives somewhere else, use that folder for both paths. From a Bash
 ### Writing the words
 
 - Use 2 to 4 concrete words: `flow fault path email`, `salesforce data export`, `jsforce bulk api timeout`.
+- Leave "vs" out of the words: ask `hoka brooks`, not `hoka vs brooks`. Most posts do not say "vs", so it cuts the matches (on 2026-12-06 Bluesky found 1 post with it, 86 without).
 - Hacker News, GitHub (issues and Discussions) and Stack Exchange all match the **title only** (every word must be in the title, in any order), so pick words a frustrated person would put in a title. On Stack Exchange a word that names the site being searched (`salesforce` on salesforce.stackexchange.com, `cooking` on cooking.stackexchange.com) is left out of the match, because titles there rarely repeat it; the header says so. Skip filler ("how to", "problem with"). Reddit matches title and post text, inside a few subreddits picked from the question (see `--subreddits`). Bluesky matches the post text across all of Bluesky, so plain everyday words (`running shoes blisters`) work there. YouTube matches videos, not comments: the words pick the top 5 videos (as a YouTube search would) and the rows are those videos' most relevant comments, so use words that name the topic of a video (`best running shoes 2026`), and expect comments about anything said in it. GitHub repositories (`gr`) match the words in a repository's name, description and topics, not its README (checked 2026-12-05), and forks are left out, so use the words a project would put in its one-line description (`design skill claude`, `salesforce flow`).
 - Zero results means no title matched the words above the vote floor, not that nobody has the problem. Try one or two other phrasings before concluding anything, and say that you did.
 
@@ -124,6 +127,8 @@ Blocks come in that order. Adoption rows get no recency decay (stars do not fade
 The columns mean what the markdown fields below mean: the label, the source (`github + ideaexchange` when two had it), the score in the source's unit, the latest activity date (the post date for sources without one), the status, the title and the link. `-` is a field the source did not give. There is no snippet: when you need to know what a post says, open the link or run the question again with `--format md`. The comment count is not in the compact line; use `--format md` or `json` when it matters (Reddit, where the archived score is stale).
 
 With `--trend`, the header holds a `Trend` line and then one line per source: `reddit: 2024H2 12, 2025H1 31, 2025H2 44`. Report them as counts of matching records per half-year, with the source and the window, and keep them apart from your interpretation.
+
+On a GitHub issues (`github`) trend line, the `outside the window or undated` count is mostly issues created before the window but still active inside it: `gh` picks issues by last activity, the trend counts them by creation date. It is not a sign of missing data.
 
 ## Reading the markdown output
 
@@ -197,8 +202,10 @@ Exit code `0` is normal, including zero results. Exit code `2` means a bad flag 
 - **Report in the intent's terms.** Read the `Intent:` header line back: for `supply` a Strong row is widely used, not a widely felt problem; for `demand` it is widely wanted. Do not turn stars or how-to questions into proof of pain.
 - **Credit Stack Exchange.** Its content is CC BY-SA 4.0. When you pass a Stack Exchange row on, name the source and keep the link, as the header line asks.
 - **Say when a Reddit score is archived.** A Reddit row's upvotes are a snapshot from around posting time. Quote the number with "at least" or "as archived", and lean on the comment count and the text.
+- **Compare Reddit counts only between full runs.** When the archive cuts a window short, the header says so (`reddit searched only r/<name> back to <date>` or `reddit skipped r/<name>`), the answer is not cached, and asking again can return different counts (162 records, then 200, for one question on 2026-12-06). Compare two runs' Reddit counts only when neither header says the search was partial.
 - **Read Bluesky likes as spread, not size.** A post with 50 likes was seen and liked by 50 people; it does not mean 50 people have the problem. Quote the likes and replies as given, and lean on what the post says and on whether other sources show the same problem.
 - **Read YouTube likes as agreement under one video.** A comment with 400 likes was liked by 400 viewers of that video; it is one video's audience, not a count of people with the problem. Quote the likes and replies as given, name the video (the body starts with its title), keep the link, and pass on the YouTube terms line from the header when you quote a row.
+- **Treat very high YouTube likes as unverified.** Promotional comments can rank at the top (on 2026-12-06 two had 1,824 and 633 likes), and the repeated-text fold misses them when each text is different. Read the text before quoting such a row as evidence.
 - **Read App Store reviews as one product's users.** A review with 48 helpful votes was agreed with by 48 readers of that app's reviews; it says something about that app, not about the market. Quote the stars, the votes and the date as given, name the app (it ends the title in brackets), keep the link, and lean on whether several apps' reviews, or other sources, show the same problem.
 - **Read GitHub stars as interest, not pain.** A repository with 67,000 stars is widely known or used; it is not evidence that 67,000 people have a problem. Use `gr` rows to point at what people use, name the last push date and any `archived` or `stale` status, and back a pain-point claim with the other sources.
 - **Do not edit the tool from another project.** Report problems to Sean instead; the project has its own issues and working rules.
