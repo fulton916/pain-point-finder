@@ -131,8 +131,6 @@ class PpfReportsSkipsAndTrend(unittest.TestCase):
         self.fi.assert_not_called()
         self.assertIn(SE_SKIP.rstrip("."), ppf.source_line(self.meta))
         self.assertIn(SE_SKIP, self.meta["note"])
-        # A skipped source brought no content, so no credit line (the Stack Exchange CC BY-SA line).
-        self.assertNotIn(collect_se.ATTRIBUTION, self.meta["attribution"])
 
     def test_skip_is_not_cached(self):
         now = datetime.now(timezone.utc) + timedelta(minutes=1)

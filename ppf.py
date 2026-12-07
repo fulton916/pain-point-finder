@@ -491,10 +491,8 @@ def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, p
         row["snippet"] = snippet(best["body"] if best else "", max_chars)
         out_rows.append(row)
 
-    # Some sources require saying where their content came from (Stack Exchange: CC BY-SA). A skipped source
-    # brought no content, so it brings no credit line either (issue #80).
-    attribution = [getattr(SOURCES[s], "ATTRIBUTION", "") for s in sources
-                   if not per_source.get(SOURCES[s].SOURCE, {}).get("skipped")]
+    # Some sources require saying where their content came from (Stack Exchange: CC BY-SA).
+    attribution = [getattr(SOURCES[s], "ATTRIBUTION", "") for s in sources]
     attribution = [a for a in attribution if a]
 
     result = {
