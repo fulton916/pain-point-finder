@@ -309,8 +309,27 @@ reddit:
     # tableau 95,014, UXDesign 255,217, userexperience 149,668, web_design 983,514, UI_Design 244,000.
     # Left out: Dashboard (10,827) and BusinessIntelligence (241,644), both restricted; Design (4.5M),
     # mostly showcase posts.
-    "chrome extension": [chrome_extensions, chrome]
-    "chrome extensions": [chrome_extensions, chrome]
+    # Browser questions (2026-12-06, real-question test Gap 5): demand questions about Chrome extensions
+    # rested on chrome_extensions, a developer subreddit of "I built X" launch posts, so user subreddits
+    # come first and chrome_extensions stays only on the "chrome extension" keys. Checked with the
+    # archive's subreddit search on 2026-12-06, all public and non-adult: browsers 161,988,
+    # firefox 303,625, productivity 4,272,062 (where people ask "what do you use for ..."). No bare
+    # "tab"/"tabs" key: it would catch guitar tabs, spreadsheet tabs and "keep tabs on", so only tab
+    # phrases are keys. "bookmarks" is in generic_topics below (a reading or Kindle question may use it).
+    "chrome extension": [chrome, browsers, chrome_extensions]
+    "chrome extensions": [chrome, browsers, chrome_extensions]
+    "browser extension": [browsers, chrome, firefox]
+    "browser extensions": [browsers, chrome, firefox]
+    "firefox extension": [firefox, browsers]
+    "firefox extensions": [firefox, browsers]
+    "firefox addon": [firefox, browsers]
+    "firefox addons": [firefox, browsers]
+    "tab manager": [browsers, chrome, productivity]
+    "tab management": [browsers, chrome, productivity]
+    "browser tabs": [browsers, chrome, productivity]
+    "too many tabs": [browsers, chrome, productivity]
+    "bookmark manager": [browsers, chrome, productivity]
+    bookmarks: [browsers, chrome, productivity]
     dashboard: [PowerBI, tableau]
     dashboards: [PowerBI, tableau]
     design: [UXDesign, userexperience, web_design]
@@ -319,7 +338,7 @@ reddit:
   # is used only when no other key matched. So "design dashboard ai" searches the design and dashboard
   # subreddits, but "salesforce dashboard refresh" or "running dashboard app" searches only the salesforce
   # or running ones, whatever the topic.
-  generic_topics: [dashboard, dashboards, design, ui]
+  generic_topics: [dashboard, dashboards, design, ui, bookmarks]
   # Step 2, when no topic matched: each question word (except name_search_skip_words and one-letter
   # words, at most name_search_max_words of them) is sent to the archive's subreddit name search, GET <subreddit_search_endpoint>?subreddit=<word>,
   # with delay_seconds between words and the 422 "Timeout" retries below (timeout_retries; a word the archive
