@@ -157,10 +157,11 @@ class NewestSliceFirst(unittest.TestCase):
             collect_reddit.fetch_subreddit(object(), cfg(), "flow", since, "s", 100, {}, newest_first=True)
         self.assertEqual(len(arch2.calls), 2)
 
-    def test_first_request_has_get_json_usual_retries_later_ones_one_try(self):
-        _, _, _, arch, _, _ = run_search_fn(lambda p: False, 730)
-        self.assertNotIn("max_tries", arch.kwargs[0])
-        self.assertEqual(arch.kwargs[1].get("max_tries"), 1)
+    def test_first_and_rest_requests_have_usual_retries_walk_back_slices_one_try(self):
+        _, _, _, arch, _, _ = run_search_fn(longer_than(100), 730, slice_budget_seconds=1000)
+        self.assertNotIn("max_tries", arch.kwargs[0])  # the newest slice
+        self.assertNotIn("max_tries", arch.kwargs[1])  # the rest of the window (refused here)
+        self.assertEqual(arch.kwargs[2].get("max_tries"), 1)  # a walk-back slice
 
     def test_a_5xx_on_the_first_request_fails_the_subreddit_like_the_whole_window_did(self):
         with mock.patch.object(collect_reddit, "get_json", side_effect=RuntimeError("gave up: HTTP 502")), \
@@ -187,6 +188,53 @@ class NewestSliceFirst(unittest.TestCase):
             collect_reddit.fetch_subreddit(object(), cfg(), "flow", datetime.now(timezone.utc) - timedelta(days=730),
                                            "s", 2, {}, newest_first=True)
         self.assertEqual(calls[1]["before"], now - 10 * DAY)
+
+    def test_a_3_month_search_with_a_full_first_page_is_still_one_request(self):
+        calls = []
+        now = int(datetime.now(timezone.utc).timestamp())
+
+        def full(session, url, params=None, **kw):
+            calls.append(dict(params))
+            return {"data": [{"id": f"p{i}", "subreddit": "s", "title": f"t {i}", "score": 1, "num_comments": 0,
+                              "created_utc": now - i * 3600} for i in range(2)]}, None
+
+        partial: dict = {}
+        with mock.patch.object(collect_reddit, "get_json", side_effect=full),              mock.patch.object(collect_reddit.time, "sleep"):
+            collect_reddit.fetch_subreddit(object(), cfg(), "flow", common.parse_since("3m"), "s", 2, partial,
+                                           newest_first=True)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(partial, {})
+
+    def test_rest_request_gets_usual_retries_and_a_failure_keeps_the_newest_slice(self):
+        calls = []
+
+        def archive(session, url, params=None, **kw):
+            calls.append((dict(params), kw))
+            if len(calls) == 1:
+                return {"data": []}, None
+            raise RuntimeError("gave up after 6 tries: HTTP 503")
+
+        partial: dict = {}
+        with mock.patch.object(collect_reddit, "get_json", side_effect=archive),              mock.patch.object(collect_reddit.time, "sleep"):
+            got = collect_reddit.fetch_subreddit(object(), cfg(), "flow",
+                                                 datetime.now(timezone.utc) - timedelta(days=730), "s", 100,
+                                                 partial, newest_first=True)
+        self.assertEqual(got, [])
+        self.assertNotIn("max_tries", calls[1][1], "the rest-of-window request keeps get_json's retries")
+        self.assertEqual(int(partial["s"].timestamp()), calls[0][0]["after"])
+
+    def test_after_a_refused_rest_the_walk_keeps_the_halved_span(self):
+        # Newest 90 days refused, 45 days answer, rest refused: the next slice is 45 days, not 90.
+        n = {"i": 0}
+
+        def refuse(p):
+            n["i"] += 1
+            return n["i"] in (1, 3)
+
+        _, _, _, arch, _, _ = run_search_fn(refuse, 730, slice_budget_seconds=1000)
+        spans = [(c["before"] - c["after"]) // DAY for c in arch.calls[:4]]
+        self.assertEqual(spans[:2], [90, 45])
+        self.assertEqual(arch.calls[3]["before"] - arch.calls[3]["after"], 45 * DAY)
 
     def test_sweep_mode_still_asks_the_whole_window_first(self):
         clock = Clock()

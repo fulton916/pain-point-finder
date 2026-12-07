@@ -214,10 +214,11 @@ def fetch_in_slices(session: requests.Session, cfg: dict, query: str, since: dat
     counts as covered, full page or not, as the old whole-window request did.
     Stops when the window is covered, when the refusals run out, or before a request that would
     start more than reddit.slice_budget_seconds after `started` (time.monotonic() when this
-    subreddit's first request went out). Each request after the first gets one try and a 15-second
-    timeout from get_json, so its own retries cannot run far past the budget; a 429, 5xx or lost
-    connection then ends the slicing and keeps the slices already fetched. The first request in search
-    mode gets get_json's usual retries, and their error is raised, as the whole-window request's was.
+    subreddit's first request went out). Each slice request gets one try and a 15-second timeout from
+    get_json, so its own retries cannot run far past the budget; a 429, 5xx or lost connection then ends
+    the slicing and keeps the slices already fetched. In search mode the first request and the
+    rest-of-window request get get_json's usual retries, as the old whole-window request did; the first
+    one's error is raised, the rest's ends the walk and keeps the newest slice.
     Returns (posts, reached): reached is the oldest date covered without a gap, None when no slice
     got through. Any error other than the 422 'Timeout' is raised."""
     rd = cfg["reddit"]
@@ -252,9 +253,10 @@ def fetch_in_slices(session: requests.Session, cfg: dict, query: str, since: dat
         params = build_params(cfg, query, start, subreddit, limit)
         params["before"] = int(end.timestamp())
         try:
-            if opening:
-                # Search mode's first request is the old whole-window request's stand-in: get_json's usual
-                # retries on a 429, 5xx or lost connection, and its error fails the source if they run out.
+            if opening or rest:
+                # Search mode's first request and its rest-of-window request stand in for the old whole-window
+                # request: get_json's usual retries on a 429, 5xx or lost connection. If the first one's run
+                # out the subreddit fails, as before; if the rest's do, the newest slice is kept (partial).
                 data, _ = get_json(session, rd["endpoint"], params=params)
             else:
                 data, _ = get_json(session, rd["endpoint"], params=params, max_tries=1, timeout=15)
@@ -265,8 +267,7 @@ def fetch_in_slices(session: requests.Session, cfg: dict, query: str, since: dat
             log.warning("reddit r/%s: archive refused %s %s to %s (%d/%d refusals in a row)", subreddit, what,
                         start.date(), end.date(), refused, retries + 1)
             if rest:
-                rest = False  # walk back in slice_days slices from here
-                span = full_span
+                rest = False  # walk back in slices from here, at the span the last answered slice used
             else:
                 span = max(span / 2, floor)
             continue
@@ -280,9 +281,10 @@ def fetch_in_slices(session: requests.Session, cfg: dict, query: str, since: dat
         got = _posts_of(data)
         log.info("reddit r/%s %r %s to %s: %d posts", subreddit, query, start.date(), end.date(), len(got))
         posts.extend(got)
-        if rest:
-            # The rest of the window answered: covered, as the old whole-window request was, even with a
-            # full page (its newest `limit` posts). No carry-on, so an answer is never reported as cut short.
+        if rest or opening and rest_after_first and start == since:
+            # The rest of the window answered (or the first request already reached `since`, as with
+            # --since 3m): covered, as the old whole-window request was, even with a full page (its newest
+            # `limit` posts). No carry-on, so an answer is never reported as cut short and 3m stays one request.
             reached = end = start
             break
         if len(got) >= params["limit"]:
