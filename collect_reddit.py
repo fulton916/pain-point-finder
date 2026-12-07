@@ -209,8 +209,9 @@ def fetch_in_slices(session: requests.Session, cfg: dict, query: str, since: dat
     the rest of the window, from `since` to that slice's start; if the archive refuses it, that counts as
     a refusal and the walk carries on in slice_days slices from where it was. In that mode a leftover
     shorter than MIN_SLICE_DAYS is joined to the request before it.
-    A request that comes back full (`limit` posts) may hold more, so the next slice starts at its oldest
-    post instead of at its start.
+    A slice that comes back full (`limit` posts) may hold more, so the next slice starts at its oldest
+    post instead of at its start; the rest-of-window request is the exception: when it answers, the window
+    counts as covered, full page or not, as the old whole-window request did.
     Stops when the window is covered, when the refusals run out, or before a request that would
     start more than reddit.slice_budget_seconds after `started` (time.monotonic() when this
     subreddit's first request went out). Each request after the first gets one try and a 15-second
@@ -279,6 +280,11 @@ def fetch_in_slices(session: requests.Session, cfg: dict, query: str, since: dat
         got = _posts_of(data)
         log.info("reddit r/%s %r %s to %s: %d posts", subreddit, query, start.date(), end.date(), len(got))
         posts.extend(got)
+        if rest:
+            # The rest of the window answered: covered, as the old whole-window request was, even with a
+            # full page (its newest `limit` posts). No carry-on, so an answer is never reported as cut short.
+            reached = end = start
+            break
         if len(got) >= params["limit"]:
             dates = [int(p["created_utc"]) for p in got if isinstance(p, dict) and p.get("created_utc") not in (None, "")]
             oldest = datetime.fromtimestamp(min(dates), tz=timezone.utc) if dates else start
