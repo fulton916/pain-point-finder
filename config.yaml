@@ -352,8 +352,9 @@ reddit:
   min_score: 5
   # Seconds between subreddits. Measured 2026-11-25: a 100-post request with text is answered in about
   # 4 seconds, and a keyword search sent soon after a slow one is refused with 422 "Timeout. Maybe slow
-  # down a bit" (back in under a second).
-  delay_seconds: 5.0
+  # down a bit" (back in under a second). 6 seconds since issue #76: the #45 probe found a query spaced
+  # 6+ seconds after the last slow one gets through.
+  delay_seconds: 6.0
   # Issue #45 (probed 2026-12-04, details in collect_reddit.py): that 422 is the archive refusing a
   # keyword search it judges too costly right now. Long time windows are refused most; title= instead of
   # query= and a smaller limit do not help; retrying the same query mostly earns more refusals; a
@@ -602,3 +603,8 @@ scoring:
     - "^Show HN:"
     - "^Launch HN:"
     - "^Ask HN: Who is hiring"
+    # Keyword-stuffed GitHub repositories (a gr title is owner/name) that match any query and ranked in
+    # the top 3 of every --intent supply run, seen 2026-12-06 (issue #76). Anchored with ^ so that
+    # someone/china-tools or gege-circle/other are kept.
+    - "^cirosantilli/china-"
+    - '^gege-circle/\.github$'
