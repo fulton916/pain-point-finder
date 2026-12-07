@@ -377,13 +377,17 @@ reddit:
   # Issue #45 (probed 2026-12-04, details in collect_reddit.py): that 422 is the archive refusing a
   # keyword search it judges too costly right now. Long time windows are refused most; title= instead of
   # query= and a smaller limit do not help; retrying the same query mostly earns more refusals; a
-  # 3-month window spaced 6+ seconds from the last slow query gets through. So when the whole window is
-  # refused, the posts search asks again in slice_days slices, newest first, slice_pause_seconds before
-  # each (a refused slice is asked again at half the span), giving up after slice_retries + 1 refusals in a
-  # row counting the whole-window one (0 = no slices), and starts no request more
-  # than slice_budget_seconds after the subreddit's first. A request takes up to about 7 seconds, so one
-  # subreddit is done in about 25 seconds at worst. When the slices stop short, the header names the
-  # date reached; when none got through, the subreddit is skipped with a note.
+  # 3-month window spaced 6+ seconds from the last slow query gets through. So in search mode (issue #81)
+  # each subreddit is asked for its newest slice_days slice first (a leftover under 7 days is joined to it,
+  # so --since 3m is one request), then the rest of the window as one request, slice_pause_seconds later;
+  # if that is refused, the walk goes back in slice_days slices, newest first, slice_pause_seconds before
+  # each (a refused slice is asked again at half the span). The budget and the refusal count start at the
+  # first request: it gives up after slice_retries + 1 refusals in a row (0 = no request after a refusal)
+  # and starts no request more than slice_budget_seconds after the subreddit's first. Sweep mode (frozen)
+  # still asks the whole window first and slices only after that is refused, the refusal counting as the
+  # first. A request takes up to about 7 seconds, so one subreddit is done in about 25 seconds at worst.
+  # When the requests stop short, the header names the date reached and the --trend line says
+  # "(partial: back to <date>)"; when none got through, the subreddit is skipped with a note.
   slice_days: 90
   slice_pause_seconds: 6
   slice_retries: 2

@@ -37,10 +37,13 @@ What the API can and cannot do (checked live 2026-11-25):
     So the archive refuses full-text queries it judges too costly for its load at that moment;
     the cost grows with the time range, `title=` and a smaller `limit` do not help, and retrying the
     same long query (the old 10, 20, 40-second ladder) mostly earns more refusals. What does work is
-    a narrower window, spaced out. So fetch_subreddit asks for the whole window once and, on that
-    422, walks it in `slice_days` slices, newest first, `slice_pause_seconds` apart, until it is
-    covered or `slice_budget_seconds` runs out; a partial window is named in the header note with
-    the date it reached. The source only fails when no slice of any subreddit got through.
+    a narrower window, spaced out. So in search mode (issue #81) fetch_subreddit asks for the newest
+    `slice_days` slice first, then the rest of the window as one request, and on that 422 walks back
+    in `slice_days` slices, newest first, `slice_pause_seconds` apart, until it is covered or
+    `slice_budget_seconds` (counted from the first request) runs out; a partial window is named in
+    the header note with the date it reached, and in the --trend line. Sweep mode (frozen) asks for the
+    whole window once and slices after that 422. The source only fails when no slice of any subreddit
+    got through.
   * Results are sorted by date only (newest first with sort=desc), at most 100 per request, so a
     popular older post can be cut off when a subreddit has more than `limit` matches since `since`.
   * `score` and `num_comments` are what the archiver saw. `retrieved_on` is usually seconds after
@@ -194,22 +197,31 @@ def _posts_of(data) -> list[dict]:
 
 
 def fetch_in_slices(session: requests.Session, cfg: dict, query: str, since: datetime | None,
-                    subreddit: str, limit: int, started: float) -> tuple[list[dict], datetime | None]:
-    """After the archive refused the whole window: ask for it again in reddit.slice_days slices,
-    newest first, reddit.slice_pause_seconds before each request. A refused slice is asked again
-    after the pause with half the span (at least MIN_SLICE_DAYS), since a narrower window is what
-    gets through. At most reddit.slice_retries + 1 refusals in a row, the whole-window one counting
-    as the first (slice_retries 0 means no slices at all). A slice that comes back full (`limit`
-    posts) may hold more, so the next slice starts at its oldest post instead of at its start.
+                    subreddit: str, limit: int, started: float, refused: int = 1,
+                    rest_after_first: bool = False) -> tuple[list[dict], datetime | None]:
+    """Ask for the window in reddit.slice_days slices, newest first, reddit.slice_pause_seconds before each
+    request after the first. A refused slice is asked again after the pause with half the span (at least
+    MIN_SLICE_DAYS), since a narrower window is what gets through. At most reddit.slice_retries + 1
+    refusals in a row (slice_retries 0 means no slices after a refusal). `refused` is how many refusals
+    have already happened: 1 in sweep mode, where the whole window was just refused (fetch_subreddit),
+    0 in search mode, where the newest slice is the first request (issue #81) and goes out without a pause.
+    With `rest_after_first` (search mode), the first slice that answers is followed by one request for
+    the rest of the window, from `since` to that slice's start; if the archive refuses it, that counts as
+    a refusal and the walk carries on in slice_days slices from where it was. In that mode a leftover
+    shorter than MIN_SLICE_DAYS is joined to the request before it.
+    A request that comes back full (`limit` posts) may hold more, so the next slice starts at its oldest
+    post instead of at its start.
     Stops when the window is covered, when the refusals run out, or before a request that would
     start more than reddit.slice_budget_seconds after `started` (time.monotonic() when this
-    subreddit's first request went out). Each slice request gets one try and a 15-second timeout
-    from get_json, so its own retries cannot run far past the budget; a 429, 5xx or lost connection
-    ends the slicing and keeps the slices already fetched.
+    subreddit's first request went out). Each request after the first gets one try and a 15-second
+    timeout from get_json, so its own retries cannot run far past the budget; a 429, 5xx or lost
+    connection then ends the slicing and keeps the slices already fetched. The first request in search
+    mode gets get_json's usual retries, and their error is raised, as the whole-window request's was.
     Returns (posts, reached): reached is the oldest date covered without a gap, None when no slice
     got through. Any error other than the 422 'Timeout' is raised."""
     rd = cfg["reddit"]
-    span = timedelta(days=max(1.0, float(rd.get("slice_days", 90))))
+    full_span = timedelta(days=max(1.0, float(rd.get("slice_days", 90))))
+    span = full_span
     floor = timedelta(days=MIN_SLICE_DAYS)
     pause = float(rd.get("slice_pause_seconds", 6))
     budget = float(rd.get("slice_budget_seconds", 18))
@@ -217,32 +229,51 @@ def fetch_in_slices(session: requests.Session, cfg: dict, query: str, since: dat
     end = datetime.now(timezone.utc)
     posts: list[dict] = []
     reached: datetime | None = None
-    refused = 1  # the whole window was just refused
+    first = refused == 0  # search mode: nothing sent yet, so no pause before the first request
+    rest = False  # the next request asks for the rest of the window at once
+    rest_tried = not (rest_after_first and since is not None)
     while since is None or end > since:
         if refused > retries:
             break
-        if time.monotonic() - started + pause > budget:
+        wait = 0.0 if first else pause
+        if time.monotonic() - started + wait > budget:
             log.warning("reddit r/%s: %.0fs budget for slices spent", subreddit, budget)
             break
-        time.sleep(pause)
-        start = end - span
-        if since is not None and start < since:
+        if wait:
+            time.sleep(wait)
+        opening, first = first, False
+        start = since if rest else end - span
+        if since is not None and (start < since or rest_after_first and start - since < floor):
+            # Search mode joins a leftover shorter than MIN_SLICE_DAYS to this request, so a --since 3m
+            # window (up to 92 calendar days) is one request, not a 90-day slice and a 2-day tail.
             start = since
+        what = "the rest of the window" if rest else "the slice"
         params = build_params(cfg, query, start, subreddit, limit)
         params["before"] = int(end.timestamp())
         try:
-            data, _ = get_json(session, rd["endpoint"], params=params, max_tries=1, timeout=15)
+            if opening:
+                # Search mode's first request is the old whole-window request's stand-in: get_json's usual
+                # retries on a 429, 5xx or lost connection, and its error fails the source if they run out.
+                data, _ = get_json(session, rd["endpoint"], params=params)
+            else:
+                data, _ = get_json(session, rd["endpoint"], params=params, max_tries=1, timeout=15)
         except requests.HTTPError as e:
             if not timeout_error(e):
                 raise
             refused += 1
-            log.warning("reddit r/%s: archive refused the slice %s to %s (%d/%d refusals in a row)", subreddit,
+            log.warning("reddit r/%s: archive refused %s %s to %s (%d/%d refusals in a row)", subreddit, what,
                         start.date(), end.date(), refused, retries + 1)
-            span = max(span / 2, floor)
+            if rest:
+                rest = False  # walk back in slice_days slices from here
+                span = full_span
+            else:
+                span = max(span / 2, floor)
             continue
         except (RateLimited, RuntimeError) as e:  # 429, 5xx or no connection, after get_json's one try
-            log.warning("reddit r/%s: slice %s to %s failed (%s); keeping the slices already fetched",
-                        subreddit, start.date(), end.date(), e)
+            if opening:
+                raise
+            log.warning("reddit r/%s: %s %s to %s failed (%s); keeping the slices already fetched",
+                        subreddit, what, start.date(), end.date(), e)
             break
         refused = 0
         got = _posts_of(data)
@@ -252,36 +283,47 @@ def fetch_in_slices(session: requests.Session, cfg: dict, query: str, since: dat
             dates = [int(p["created_utc"]) for p in got if isinstance(p, dict) and p.get("created_utc") not in (None, "")]
             oldest = datetime.fromtimestamp(min(dates), tz=timezone.utc) if dates else start
             if start < oldest < end:
-                start = oldest  # the slice was cut off at `limit`; carry on from its oldest post
+                start = oldest  # the request was cut off at `limit`; carry on from its oldest post
         reached = end = start
+        rest = False
+        if not rest_tried:
+            rest = rest_tried = True
     return posts, reached
 
 
 def fetch_subreddit(session: requests.Session, cfg: dict, query: str, since: datetime | None,
-                    subreddit: str, limit: int, partial: dict | None = None) -> list[dict] | None:
-    """Posts from one subreddit, or None when the archive refused every try. The whole window is asked
-    for once; on the 422 'Timeout' it is asked for again in slices (fetch_in_slices). When the slices
-    stop short of `since`, the oldest date reached is put in `partial` under the subreddit's name."""
+                    subreddit: str, limit: int, partial: dict | None = None,
+                    newest_first: bool = False) -> list[dict] | None:
+    """Posts from one subreddit, or None when the archive refused every try. When the requests stop
+    short of `since`, the oldest date reached is put in `partial` under the subreddit's name.
+    Search mode (`newest_first`, issue #81): the newest slice_days slice is asked first, then the rest of
+    the window as one request, then slices newest first if that is refused (fetch_in_slices); the budget
+    and the refusal count start at the first request. Sweep mode (frozen): the whole window is asked for
+    once and, on the 422 'Timeout', again in slices."""
     rd = cfg["reddit"]
     started = time.monotonic()
-    try:
-        data, _ = get_json(session, rd["endpoint"], params=build_params(cfg, query, since, subreddit, limit))
-    except requests.HTTPError as e:
-        if not timeout_error(e):
-            raise
-        log.warning("reddit r/%s: archive refused the whole window ('Timeout. Maybe slow down a bit'), "
-                    "asking again in %s-day slices", subreddit, rd.get("slice_days", 90))
+    if newest_first and since is not None:
+        posts, reached = fetch_in_slices(session, cfg, query, since, subreddit, limit, started,
+                                         refused=0, rest_after_first=True)
     else:
-        posts = _posts_of(data)
-        log.info("reddit r/%s %r: %d posts", subreddit, query, len(posts))
-        return posts
-    posts, reached = fetch_in_slices(session, cfg, query, since, subreddit, limit, started)
+        try:
+            data, _ = get_json(session, rd["endpoint"], params=build_params(cfg, query, since, subreddit, limit))
+        except requests.HTTPError as e:
+            if not timeout_error(e):
+                raise
+            log.warning("reddit r/%s: archive refused the whole window ('Timeout. Maybe slow down a bit'), "
+                        "asking again in %s-day slices", subreddit, rd.get("slice_days", 90))
+        else:
+            posts = _posts_of(data)
+            log.info("reddit r/%s %r: %d posts", subreddit, query, len(posts))
+            return posts
+        posts, reached = fetch_in_slices(session, cfg, query, since, subreddit, limit, started)
     if reached is None:
         return None
     if since is None or reached > since:
         if partial is not None:
             partial[subreddit] = reached
-    log.info("reddit r/%s %r: %d posts in slices, back to %s", subreddit, query, len(posts), reached.date())
+    log.info("reddit r/%s %r: %d posts, back to %s", subreddit, query, len(posts), reached.date())
     return posts
 
 
@@ -291,7 +333,7 @@ TRY_NEXT = "a shorter --since (such as 3m) makes the query cheaper; or ask again
 
 def fetch_posts(session: requests.Session, cfg: dict, query: str, since: datetime | None,
                 subreddits: list[str], limit: int, skipped: list[str] | None = None,
-                partial: dict | None = None) -> list[dict]:
+                partial: dict | None = None, newest_first: bool = False) -> list[dict]:
     """One request per subreddit (more when the archive refuses it, see fetch_subreddit). Raises only
     when every subreddit failed. A subreddit the archive kept refusing is left out of the result and
     appended to `skipped`, and one searched only part of the way back is put in `partial` with the
@@ -302,7 +344,7 @@ def fetch_posts(session: requests.Session, cfg: dict, query: str, since: datetim
     for i, sub in enumerate(subreddits):
         if i:
             time.sleep(float(rd.get("delay_seconds", 1.0)))
-        got = fetch_subreddit(session, cfg, query, since, sub, limit, partial)
+        got = fetch_subreddit(session, cfg, query, since, sub, limit, partial, newest_first)
         if got is None:
             skipped.append(sub)
             continue
@@ -519,7 +561,10 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
     info (list[str]): when given, the sentence saying which subreddits were searched and why is
     appended to it (ppf.py prints it in the header and meta.note); notes (list[str]): when given, a
     sentence naming any skipped subreddit is appended to it, so the caller can tell the reader that
-    part of the results is missing (ppf.py puts it in meta.note and does not cache that answer)."""
+    part of the results is missing (ppf.py puts it in meta.note and does not cache that answer);
+    reached (dict): when given and a subreddit's window was cut short, reached["reddit"] is the latest of the
+    dates the cut-short subreddits reached back to, the oldest date from which every subreddit that answered
+    was searched (ppf.py marks the trend line with it, issue #81)."""
     rd = cfg["reddit"]
     subreddits, why, requested = choose_subreddits(session, cfg, query, options.get("subreddits"))
     if not subreddits:
@@ -532,7 +577,8 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
         options["info"].append(why)
     skipped: list[str] = []
     partial: dict[str, datetime] = {}
-    posts = fetch_posts(session, cfg, query, since, subreddits, int(rd.get("search_limit", 100)), skipped, partial)
+    posts = fetch_posts(session, cfg, query, since, subreddits, int(rd.get("search_limit", 100)), skipped, partial,
+                        newest_first=True)
     if options.get("notes") is not None:
         if partial:
             reached = ", ".join(f"r/{sub} back to {when.date()}" for sub, when in partial.items())
@@ -543,6 +589,8 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
             options["notes"].append(
                 f"reddit skipped r/{', r/'.join(skipped)} after repeated 'Timeout. Maybe slow down a bit' answers; "
                 f"Reddit results cover the other subreddits only ({TRY_NEXT}).")
+    if partial and options.get("reached") is not None:
+        options["reached"][SOURCE] = max(partial.values())
     records = posts_to_records(posts, now_iso(), rd["body_max_chars"], int(rd.get("search_min_score", 0)))
     log.info("reddit %r: %d records (r/%s, since %s)", query, len(records), ", r/".join(subreddits), since.date())
     return records

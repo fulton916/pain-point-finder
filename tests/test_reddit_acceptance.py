@@ -13,7 +13,7 @@ import io
 import json
 import unittest
 from contextlib import redirect_stdout
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 import requests
@@ -25,7 +25,10 @@ import merge_and_score
 import ppf
 from common import FIELDS, ROOT, load_config, validate_record
 
-SINCE = datetime(2024, 11, 25, tzinfo=timezone.utc)
+# Issue #81: search mode asks a long window in two parts (the newest slice_days slice, then the rest), so
+# these per-request tests use a window inside one 90-day slice, where one request per subreddit is still
+# the rule. The two-part order has its own tests in test_reddit_newest_slice.py.
+SINCE = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=60)
 
 POST = {
     "id": "abc123",
@@ -210,7 +213,8 @@ class DoneWhen2_GetJsonDelayRetryAndSkip(unittest.TestCase):
         session.get.side_effect = [fake_response(422, TIMEOUT_422)] * 3 + [ok([dict(POST, subreddit="salesforceadmin")])]
         store = ppf.Store(":memory:")
         with mock.patch.object(collect_reddit.time, "sleep"), mock.patch.object(common, "load_env"):
-            result = ppf.run_search(cfg, "flow", ["rd"], "24m", True, 30, None, None, store=store,
+            # 2 months: one request per subreddit (a 24-month window is asked in two parts since issue #81).
+            result = ppf.run_search(cfg, "flow", ["rd"], "2m", True, 30, None, None, store=store,
                                     session=session, subreddits=["salesforce", "salesforceadmin"])
         self.assertNotIn("error", result["meta"]["per_source"]["reddit"])
         self.assertEqual(result["meta"]["per_source"]["reddit"]["records"], 1)
@@ -312,7 +316,8 @@ class DoneWhen5_DocsAndEndToEnd(unittest.TestCase):
              mock.patch.object(requests.Session, "get", side_effect=answers) as get, \
              mock.patch.object(collect_reddit.time, "sleep"), redirect_stdout(out):
             # Issue #80: "x" chooses no subreddit, so --subreddits names them (no fallback to the config list).
-            rc = ppf.main(["search", "x", "--sources", "reddit", "--refresh",
+            # --since 2m: one request per subreddit (a 24-month window is asked in two parts since issue #81).
+            rc = ppf.main(["search", "x", "--sources", "reddit", "--refresh", "--since", "2m",
                            "--subreddits", "salesforce,SalesforceDeveloper,salesforceadmin"])
         text = out.getvalue()
         self.assertEqual(rc, 0, text)

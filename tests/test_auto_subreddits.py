@@ -104,7 +104,14 @@ def session_with(refuse_words=()):
 
 
 def calls(session, url):
-    return [c.kwargs["params"] for c in session.get.call_args_list if c.args[0] == url]
+    """The params of each request to `url`. For the posts endpoint only each subreddit's first request is
+    kept: since issue #81 a long window is asked in two parts (the newest slice, then the rest), and these
+    tests are about which subreddits are asked, not how often."""
+    got = [c.kwargs["params"] for c in session.get.call_args_list if c.args[0] == url]
+    if url == POSTS:
+        seen: set = set()
+        got = [p for p in got if not (p["subreddit"] in seen or seen.add(p["subreddit"]))]
+    return got
 
 
 def run(session, query, cfg=CFG, **options):
@@ -215,8 +222,10 @@ class NameSearchFallbackTest(unittest.TestCase):
         session = session_with()
         with mock.patch("time.sleep") as sleep:  # collect_reddit.time and common.time are the same module
             collect_reddit.search(session, CFG, "sourdough starter hydration", SINCE)
-        # 2 waits between 3 words, 1 before the posts requests, 2 between 3 subreddits.
-        self.assertEqual(sleep.call_args_list, [mock.call(5.0)] * 5)
+        # 2 waits between 3 words, 1 before the posts requests, 2 between 3 subreddits, and inside each
+        # subreddit slice_pause_seconds (default 6) between the newest slice and the rest of the window (#81).
+        self.assertEqual(sleep.call_args_list, [mock.call(5.0)] * 3 + [mock.call(6.0), mock.call(5.0)] * 2
+                         + [mock.call(6.0)])
 
     def test_throttled_word_is_skipped_without_crashing_and_named(self):
         session = session_with(refuse_words={"starter"})
@@ -294,7 +303,8 @@ def run_cli(argv, refuse_words=()):
          mock.patch.object(collect_reddit.time, "sleep"), \
          mock.patch.object(common.time, "sleep"), redirect_stdout(out):
         rc = ppf.main(argv)
-    searched = [c.kwargs["params"]["subreddit"] for c in get.call_args_list if c.args[0] == POSTS]
+    # Each subreddit once, in the order asked: a long window is asked in two parts since issue #81.
+    searched = list(dict.fromkeys(c.kwargs["params"]["subreddit"] for c in get.call_args_list if c.args[0] == POSTS))
     return rc, out.getvalue(), searched
 
 
