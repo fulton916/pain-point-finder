@@ -179,7 +179,7 @@ class HnRetryCacheTests(unittest.TestCase):
 class RedditTopicTests(unittest.TestCase):
     def test_new_topic_entries(self):
         topics = load_config()["reddit"]["topics"]
-        self.assertEqual(topics["chrome extension"], ["chrome_extensions", "chrome"])
+        self.assertEqual(topics["chrome extension"], ["chrome", "browsers", "chrome_extensions"])
         self.assertEqual(topics["dashboard"], ["PowerBI", "tableau"])
         self.assertEqual(topics["design"], ["UXDesign", "userexperience", "web_design"])
         self.assertEqual(topics["ui"], ["UI_Design", "UXDesign"])
@@ -187,7 +187,7 @@ class RedditTopicTests(unittest.TestCase):
     def test_chrome_extension_question_uses_the_topic_map(self):
         # The topic map answers before any name-search request, so no session is needed.
         subs, info, requested = collect_reddit.choose_subreddits(None, load_config(), "chrome extension paid")
-        self.assertEqual(subs, ["chrome_extensions", "chrome"])
+        self.assertEqual(subs, ["chrome", "browsers", "chrome_extensions"])
         self.assertIn("topic map", info)
         self.assertFalse(requested)
 
@@ -208,7 +208,7 @@ class RedditTopicTests(unittest.TestCase):
 
     def test_chrome_extension_beats_ui(self):
         subs, _ = collect_reddit.topic_subreddits(load_config(), "chrome extension ui")
-        self.assertEqual(subs, ["chrome_extensions", "chrome"])
+        self.assertEqual(subs, ["chrome", "browsers", "chrome_extensions"])
 
     def test_generic_keys_alone_still_match(self):
         subs, matched = collect_reddit.topic_subreddits(load_config(), "dashboard ui")
