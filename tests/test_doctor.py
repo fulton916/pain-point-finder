@@ -257,10 +257,14 @@ class MissingKeyTests(DoctorBase):
         self.assertNotIn("Authorization", gh_call[2])
 
     def test_search_prints_the_same_skip_sentences(self):
+        # Issue #80: a missing key raises SourceSkipped with the sentence; ppf.py prints it as `skipped`.
         notes: list[str] = []
         with mock.patch.dict("os.environ", {}, clear=True):
-            collect_youtube.search(None, CFG, "flow", None, notes=notes)
-            collect_gh_discussions.search(None, CFG, "flow", None, notes=notes)
+            for mod in (collect_youtube, collect_gh_discussions):
+                try:
+                    mod.search(None, CFG, "flow", None, notes=notes)
+                except common.SourceSkipped as e:
+                    notes.append(str(e))
         self.assertEqual(notes, [collect_youtube.NO_KEY, collect_gh_discussions.NO_TOKEN])
 
     def test_missing_ideaexchange_csv_skips_with_the_search_wording(self):

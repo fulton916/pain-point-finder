@@ -184,7 +184,7 @@ class HelperTests(unittest.TestCase):
     def test_search_scope_defaults_and_overrides(self):
         cfg = {"github": {"search_repos": ["a/b"]}, "hacker_news": {"title_only": False}}
         self.assertEqual(ppf.search_scope(cfg, "24m", None, None),
-                         "since=24m|repos=a/b|title_only=False|site=auto|subreddits=auto|apps=auto|hn_retry=off|se_match=terms")
+                         "since=24m|repos=a/b|title_only=False|site=auto|subreddits=auto|apps=auto|hn_retry=off|se_match=terms|no_fallback")
         s = ppf.search_scope(cfg, "1y", ["x/y"], True, site="cooking", subreddits=["a", "b"], apps=["1"])
         self.assertIn("repos=x/y|title_only=True|site=cooking|subreddits=a,b|apps=1", s)
         # An explicit empty list is different from "auto".

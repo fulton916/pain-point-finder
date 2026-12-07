@@ -150,11 +150,12 @@ class SalesforceQuestionWithNoFlagsStillSearchesSalesforce(AcceptanceBase):
         self.run_cli("apex trigger recursion", "--sources", "se")
         self.assertEqual(self.net.sites_sent, ["salesforce"])
 
-    def test_salesforce_question_without_a_mapped_word_falls_back_to_salesforce(self):
-        # Nothing in this question is a key of stackexchange.sites; the default must still be salesforce.
+    def test_question_without_a_mapped_word_skips_stackexchange(self):
+        # Issue #80: nothing in this question is a key of stackexchange.sites, so the source is skipped with a
+        # note instead of falling back to the config default site.
         _, text = self.run_cli("report filter on a lookup field", "--sources", "se")
-        self.assertEqual(self.net.sites_sent, ["salesforce"])
-        self.assertIn("salesforce.stackexchange.com", self.header_of(text))
+        self.assertEqual(self.net.sites_sent, [])
+        self.assertIn("stackexchange skipped: no word in stackexchange.sites matched", self.header_of(text))
 
     def test_no_flags_at_all_with_default_sources_still_searches_salesforce(self):
         # No --sources, no --site: the config default source list (hn, gh, se) and the default site.

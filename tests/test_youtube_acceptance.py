@@ -271,7 +271,7 @@ class WithoutTheKeyHnAndYtStillPrintsHackerNewsAndSaysYoutubeWasSkipped(SecretCl
         self.assertEqual(run.rc, 0, run.out + run.logs)
         header = sources_header(run.out)
         self.assertIn("hackernews (1 records, fetched)", header)
-        self.assertIn("youtube (0 records, fetched; youtube skipped: YOUTUBE_API_KEY is empty in .env", header)
+        self.assertIn("youtube skipped: YOUTUBE_API_KEY is empty in .env", header)  # issue #80: shown as skipped
         self.assertIn("1. **[Ask HN: Which running shoes last more than 300 miles?](https://news.ycombinator.com/item?id=4242)**",
                       run.out)
         self.assertIn("120 points", run.out)

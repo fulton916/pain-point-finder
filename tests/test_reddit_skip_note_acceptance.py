@@ -156,8 +156,10 @@ class DoneWhen3_SkippedSubredditNamedInJsonAndMarkdown(unittest.TestCase):
         self.assertIn("salesforcedeveloper", header.lower())
         self.assertIn("reddit (2 records, fetched", header)
 
-    def test_default_config_subreddits_skip_is_named_too(self):
-        rc, out = run_cli(["search", "flow", "--sources", "rd", "--refresh", "--format", "json"],
+    def test_topic_map_subreddits_skip_is_named_too(self):
+        # Issue #80: "flow" alone no longer falls back to the config list; "salesforce flow" picks the same
+        # three subreddits through the topic map.
+        rc, out = run_cli(["search", "salesforce flow", "--sources", "rd", "--refresh", "--format", "json"],
                           refuse={"salesforceadmin"})
         self.assertEqual(rc, 0, out)
         self.assertIn("r/salesforceadmin", json.loads(out)["meta"]["note"])

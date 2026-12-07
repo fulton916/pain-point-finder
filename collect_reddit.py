@@ -56,7 +56,8 @@ Which subreddits a search asks (search mode only; sweep mode always uses reddit.
      r/VeteransBenefits), which is why the hand-kept topic map comes first. Same delay as posts; a
      422 there is retried timeout_retries times, timeout_pause_seconds apart (doubling), because a
      name search has no time window to narrow and the ladder worked in the live runs.
-  4. reddit.subreddits, the config default.
+  4. Nothing else (issue #80): the source is skipped with a header note that keeps the reason and names
+     --subreddits, never sent to the config default. reddit.subreddits is the sweep mode list only.
   The sentence saying which step chose them goes to the caller's `info` list, so ppf.py can print it
   in the header and meta.note and a wrong guess is obvious.
 
@@ -77,6 +78,7 @@ import requests
 
 from common import (
     RateLimited,
+    SourceSkipped,
     get_json,
     has_phrase,
     load_config,
@@ -417,11 +419,13 @@ def _quoted(words: list[str]) -> str:
 def choose_subreddits(session: requests.Session, cfg: dict, query: str,
                       override: list[str] | None = None) -> tuple[list[str], str, bool]:
     """Which subreddits to search and one sentence saying how they were chosen: --subreddits, the
-    topic map, the archive's name search, or the config default. The bool is True when name-search
-    requests went to the archive, so the caller can wait delay_seconds before the first posts request."""
+    topic map or the archive's name search. When none of them gives a subreddit the list is empty and the
+    sentence says why the source is skipped (issue #80: the config default is about another topic, so
+    search mode never falls back to it). The bool is True when name-search requests went to the archive,
+    so the caller can wait delay_seconds before the first posts request."""
     rd = cfg["reddit"]
-    if override:
-        subs = [str(s).strip().removeprefix("r/") for s in override if s]
+    subs = [str(s).strip().removeprefix("r/") for s in (override or []) if s and str(s).strip()]
+    if subs:
         return subs, f"reddit searched {_listed(subs)} (from --subreddits).", False
     subs, matched = topic_subreddits(cfg, query)
     if subs:
@@ -438,7 +442,6 @@ def choose_subreddits(session: requests.Session, cfg: dict, query: str,
         if skipped:
             why += f"; the archive refused the name search for {_quoted(skipped)}"
         return [d["name"] for d in found], why + ". Pass --subreddits to choose yourself.", requested
-    default = [str(s).strip().removeprefix("r/") for s in (rd.get("subreddits") or []) if s]
     if not endpoint:
         reason = "the archive's name search is not configured (reddit.subreddit_search_endpoint)"
     elif not words:
@@ -450,8 +453,8 @@ def choose_subreddits(session: requests.Session, cfg: dict, query: str,
                   f"subscribers for {_quoted(words)}")
         if skipped:
             reason += f" (and refused {_quoted(skipped)})"
-    return default, (f"reddit searched {_listed(default)} (config default: no topic in config.yaml matched and "
-                     f"{reason}). Pass --subreddits to choose yourself."), requested
+    return [], (f"reddit skipped: no topic in config.yaml matched and {reason}; "
+                f"pass --subreddits <names> to ask it."), requested
 
 
 def epoch_iso(value) -> str:
@@ -510,7 +513,8 @@ def posts_to_records(posts: list[dict], fetched_at: str, body_max_chars: int, mi
 
 def search(session: requests.Session, cfg: dict, query: str, since: datetime, **options) -> list[dict]:
     """One question in, validated records out. Options: subreddits (list[str]; without it the topic
-    map, then the archive's name search, then reddit.subreddits decide, see choose_subreddits);
+    map, then the archive's name search decide, see choose_subreddits; when neither finds one,
+    SourceSkipped is raised with the header sentence and no posts request is sent);
     info (list[str]): when given, the sentence saying which subreddits were searched and why is
     appended to it (ppf.py prints it in the header and meta.note); notes (list[str]): when given, a
     sentence naming any skipped subreddit is appended to it, so the caller can tell the reader that
@@ -518,7 +522,8 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
     rd = cfg["reddit"]
     subreddits, why, requested = choose_subreddits(session, cfg, query, options.get("subreddits"))
     if not subreddits:
-        raise ValueError("reddit: no subreddits chosen (reddit.subreddits or reddit.topics in config.yaml, or --subreddits)")
+        log.info("%s", why)
+        raise SourceSkipped(why)
     if requested:
         time.sleep(float(rd.get("delay_seconds", 1.0)))
     log.info("%s", why)

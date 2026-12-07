@@ -226,6 +226,12 @@ class RateLimited(Exception):
     pass
 
 
+class SourceSkipped(Exception):
+    """Raised by a source's search() when it has nothing to ask for this question (issue #80: no Stack
+    Exchange site or subreddit chosen; a missing key). The message is the header sentence, which names the
+    source itself. ppf.py reports the source as `skipped`: not a failure, not cached, no trend line."""
+
+
 def get_json(
     session: requests.Session,
     url: str,

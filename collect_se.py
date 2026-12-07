@@ -30,7 +30,8 @@ Which site a search asks (search mode only; sweep mode and --check-key always us
   2. stackexchange.sites in config.yaml: a topic word that appears in the question as whole words,
      ignoring case ("how to keep bread from going stale" matches `bread` -> cooking). The API searches
      one site per request, so the first matching key in config order wins.
-  3. stackexchange.site, the config default (salesforce).
+  3. Nothing else (issue #80): the source is skipped with a header note naming --site, never sent to
+     the config default. stackexchange.site is the sweep mode and --check-key site only.
   The sentence saying which step chose it goes to the caller's `info` list, so ppf.py prints it in the
   header and meta.note and a wrong guess is obvious. The same shape as collect_reddit.choose_subreddits.
 
@@ -59,6 +60,7 @@ import requests
 from common import (
     RateLimited,
     SECRETS,
+    SourceSkipped,
     clean_html,
     env,
     get_json,
@@ -123,18 +125,17 @@ def topic_site(cfg: dict, query: str) -> tuple[str, str]:
 
 
 def choose_site(cfg: dict, query: str, override: str | None = None) -> tuple[str, str]:
-    """Which site to search and one sentence saying how it was chosen: --site, the sites map in
-    config.yaml, or the config default."""
-    se = cfg["stackexchange"]
+    """Which site to search and one sentence saying how it was chosen: --site or the sites map in
+    config.yaml. ("", skip sentence) when neither picks one: search mode then skips the source instead of
+    asking the config default, which would be a site about another topic (issue #80)."""
     site = str(override or "").strip()
     if site:
         return site, f"stackexchange searched {site_host(site)} (from --site)."
     site, key = topic_site(cfg, query)
     if site:
         return site, f"stackexchange searched {site_host(site)} (site map in config.yaml matched '{key}')."
-    site = str(se["site"]).strip()
-    return site, (f"stackexchange searched {site_host(site)} (config default: no word in stackexchange.sites "
-                  f"matched). Pass --site to choose yourself.")
+    return "", ("stackexchange skipped: no word in stackexchange.sites matched the question; "
+                 "pass --site <name> to ask it.")
 
 
 def site_name(site: str) -> str:
@@ -318,11 +319,14 @@ def items_to_records(items: list[dict], fetched_at: str, body_max_chars: int) ->
 
 def search(session: requests.Session, cfg: dict, query: str, since: datetime, **options) -> list[dict]:
     """One question in, validated records out. Options: site (str; without it the stackexchange.sites
-    map, then stackexchange.site decide, see choose_site); info (list[str]): when given, the sentence
-    saying which site was searched and why is appended to it (ppf.py prints it in the header and
-    meta.note)."""
+    map decides, see choose_site; when neither picks a site, SourceSkipped is raised with the header
+    sentence and no request is sent); info (list[str]): when given, the sentence saying which site was
+    searched and why is appended to it (ppf.py prints it in the header and meta.note)."""
     se = cfg["stackexchange"]
     site, why = choose_site(cfg, query, options.get("site"))
+    if not site:
+        log.info("%s", why)
+        raise SourceSkipped(why)
     search_in = se.get("search_in", "title")
     # The site word is skipped for title matching only: in free-text mode a body may well say it.
     words, left_out = filter_words(query, site) if search_in != "q" else (query.split(), [])

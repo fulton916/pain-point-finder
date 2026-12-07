@@ -237,14 +237,12 @@ class PagingTests(unittest.TestCase):
 class MissingTokenTests(unittest.TestCase):
     def test_without_the_token_the_source_is_skipped_with_a_note_and_no_request(self):
         s = FakeSession([FakeResponse(200, page([node()]))])
-        notes: list[str] = []
-        with mock.patch.dict("os.environ", {"GITHUB_TOKEN": ""}):
-            recs = gd.search(s, CFG, "bulk api", SINCE, notes=notes)
-        self.assertEqual(recs, [])
+        # Issue #80: the skip is an exception carrying the header sentence, not an empty answer.
+        with mock.patch.dict("os.environ", {"GITHUB_TOKEN": ""}),                 self.assertRaises(gd.SourceSkipped) as cm:
+            gd.search(s, CFG, "bulk api", SINCE, notes=[])
         self.assertEqual(s.calls, [])
-        self.assertEqual(len(notes), 1)
-        self.assertIn("github_discussions skipped", notes[0])
-        self.assertIn("GITHUB_TOKEN", notes[0])
+        self.assertIn("github_discussions skipped", str(cm.exception))
+        self.assertIn("GITHUB_TOKEN", str(cm.exception))
 
     def test_without_the_token_no_authorization_header_is_built(self):
         with mock.patch.dict("os.environ", {"GITHUB_TOKEN": ""}):

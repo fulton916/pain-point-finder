@@ -305,8 +305,10 @@ def search_scope(cfg: dict, since_text: str, repos: list[str] | None, title_only
     app_ids = "auto" if apps is None else ",".join(apps)
     # se_match names how Stack Exchange matches the words (issue #43: every word in the title, any
     # order). Changing it retires answers cached under the old exact-phrase rule.
+    # no_fallback (issue #80): Stack Exchange and Reddit no longer fall back to the config default site and
+    # subreddits; the field retires answers cached when they did.
     return (f"since={since_text}|repos={','.join(repos)}|title_only={title_only}|site={site}|subreddits={subs}"
-            f"|apps={app_ids}|hn_retry={hn_retry}|se_match=terms")
+            f"|apps={app_ids}|hn_retry={hn_retry}|se_match=terms|no_fallback")
 
 
 # Exceptions a source may raise for a reason of its own (an API refusal, a bad option, a missing file).
@@ -317,7 +319,8 @@ SOURCE_ERRORS = (requests.HTTPError, common.RateLimited, ValueError, RuntimeErro
 def fetch_source(mod, session: requests.Session, cfg: dict, query: str, since: datetime, options: dict) -> dict:
     """One worker: ask one source and hand back what it said. Runs in its own thread, so it never touches
     the SQLite store (a connection belongs to one thread); the main thread stores the records afterwards.
-    Returns {"records", "info", "notes"}, or {"error": exc} when the source failed for a reason of its own."""
+    Returns {"records", "info", "notes"}, {"skipped": sentence} when the source had nothing to ask for this
+    question (common.SourceSkipped, issue #80), or {"error": exc} when it failed for a reason of its own."""
     info: list[str] = []   # how the source chose what to search (Reddit: which subreddits; Stack Exchange: which site)
     notes: list[str] = []  # part of the answer is missing (Reddit: a skipped subreddit; YouTube: no key)
     # The answer is whole but its info sentence matters and the cache cannot replay it (Hacker News: the
@@ -325,6 +328,8 @@ def fetch_source(mod, session: requests.Session, cfg: dict, query: str, since: d
     no_cache: list[str] = []
     try:
         records = mod.search(session, cfg, query, since, info=info, notes=notes, no_cache=no_cache, **options)
+    except common.SourceSkipped as e:
+        return {"skipped": str(e)}
     except SOURCE_ERRORS as e:
         return {"error": e}
     return {"records": records, "info": info, "notes": notes, "no_cache": no_cache}
@@ -417,6 +422,13 @@ def _fetch_all(cfg, query, sources, since, scope, refresh, store, session, repos
             records, info, notes, from_cache = cached[short], [], [], True
         else:
             got = fetched[short]
+            if "skipped" in got:
+                # Nothing was asked (no site or subreddit for this question, a missing key): not a failure,
+                # nothing stored or cached, and no trend line (issue #80).
+                log.info("%s", got["skipped"])
+                per_source[name] = {"records": 0, "from_cache": False, "skipped": True, "note": got["skipped"]}
+                source_notes.append(got["skipped"])
+                continue
             if "error" in got:
                 log.error("%s failed: %s", name, got["error"])
                 per_source[name] = {"records": 0, "from_cache": False, "error": str(got["error"])}
@@ -479,8 +491,10 @@ def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, p
         row["snippet"] = snippet(best["body"] if best else "", max_chars)
         out_rows.append(row)
 
-    # Some sources require saying where their content came from (Stack Exchange: CC BY-SA).
-    attribution = [getattr(SOURCES[s], "ATTRIBUTION", "") for s in sources]
+    # Some sources require saying where their content came from (Stack Exchange: CC BY-SA). A skipped source
+    # brought no content, so it brings no credit line either (issue #80).
+    attribution = [getattr(SOURCES[s], "ATTRIBUTION", "") for s in sources
+                   if not per_source.get(SOURCES[s].SOURCE, {}).get("skipped")]
     attribution = [a for a in attribution if a]
 
     result = {
@@ -527,7 +541,11 @@ def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, p
         result["meta"]["legend"] = intent["legend"]
         result["meta"]["status_weights_changed"] = intent["status_weights"]
     if trend:
-        buckets, outside = trend_buckets(all_records, [SOURCES[s].SOURCE for s in sources], since, now)
+        # Only sources that answered get a line (issue #80): a skipped or failed source has no counts, and a
+        # row of zeros would read as a real zero. A source that answered with 0 records keeps its zero line.
+        answered = [SOURCES[s].SOURCE for s in sources
+                    if not {"error", "skipped"} & set(per_source.get(SOURCES[s].SOURCE, {}))]
+        buckets, outside = trend_buckets(all_records, answered, since, now)
         result["meta"]["trend"] = buckets
         result["meta"]["trend_outside"] = outside
     return result
@@ -553,7 +571,8 @@ def half_years(since: datetime, now: datetime) -> list[str]:
 def trend_buckets(records: list[dict], sources: list[str], since: datetime,
                   now: datetime) -> tuple[dict[str, dict[str, int]], dict[str, int]]:
     """Records per source per half-year inside the window, by posting date (`created_at`), else by last
-    activity. Every half-year from `since` to `now` is listed, zeros included, for every source asked.
+    activity. Every half-year from `since` to `now` is listed, zeros included, for every source in `sources`
+    (the caller passes only the sources that answered, issue #80).
     The second dict counts, per source, the records left out: no date, or dated outside the window
     (IdeaExchange ignores the window; a GitHub issue can be opened before it and active inside it).
     Counts are facts about what the sources returned, not about how many people have the problem."""
