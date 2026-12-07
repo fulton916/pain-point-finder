@@ -306,7 +306,8 @@ def search_scope(cfg: dict, since_text: str, repos: list[str] | None, title_only
     # se_match names how Stack Exchange matches the words (issue #43: every word in the title, any
     # order). Changing it retires answers cached under the old exact-phrase rule.
     # no_fallback (issue #80): Stack Exchange and Reddit no longer fall back to the config default site and
-    # subreddits; the field retires answers cached when they did.
+    # subreddits; the field retires answers cached when they did (every source refetches once, on purpose:
+    # simpler than a per-source scope).
     return (f"since={since_text}|repos={','.join(repos)}|title_only={title_only}|site={site}|subreddits={subs}"
             f"|apps={app_ids}|hn_retry={hn_retry}|se_match=terms|no_fallback")
 

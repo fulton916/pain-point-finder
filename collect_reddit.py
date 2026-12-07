@@ -424,7 +424,7 @@ def choose_subreddits(session: requests.Session, cfg: dict, query: str,
     search mode never falls back to it). The bool is True when name-search requests went to the archive,
     so the caller can wait delay_seconds before the first posts request."""
     rd = cfg["reddit"]
-    subs = [str(s).strip().removeprefix("r/") for s in (override or []) if s and str(s).strip()]
+    subs = [n for n in (str(s).strip().removeprefix("r/").strip() for s in (override or []) if s) if n]
     if subs:
         return subs, f"reddit searched {_listed(subs)} (from --subreddits).", False
     subs, matched = topic_subreddits(cfg, query)
@@ -447,7 +447,8 @@ def choose_subreddits(session: requests.Session, cfg: dict, query: str,
     elif not words:
         reason = "the question had no words worth a name search"
     elif skipped and len(skipped) == len(words):
-        reason = f"the archive refused the name search for {_quoted(skipped)} with 'Timeout. Maybe slow down a bit'"
+        reason = (f"the archive refused the name search for {_quoted(skipped)} with 'Timeout. Maybe slow down a bit' "
+                  f"(ask again in a minute)")
     else:
         reason = (f"the archive's name search found no public subreddit with {int(rd.get('min_subscribers', 0)):,}+ "
                   f"subscribers for {_quoted(words)}")

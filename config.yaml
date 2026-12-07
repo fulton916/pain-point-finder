@@ -194,7 +194,7 @@ stackexchange:
   endpoint: https://api.stackexchange.com/2.3/search/advanced
   # Which site. salesforce = salesforce.stackexchange.com. Sweep mode and --check-key always use this.
   # Search mode: --site wins; without it the question picks the site from the `sites` map below, and
-  # this is the fallback when no word matched.
+  # when no word matched the source is skipped with a header note (issue #80), never sent here.
   site: salesforce
   # Search mode without --site: topic words -> api_site_parameter (the site's API name; the
   # /2.3/sites endpoint lists 200 of them, checked 2026-11-25). A key matches when it appears in the
@@ -268,8 +268,8 @@ reddit:
   # Reddit's own Data API stopped taking new apps on 2026-10-31 (issue #9).
   endpoint: https://arctic-shift.photon-reddit.com/api/posts/search
   # Keyword search only works inside a subreddit, so each question is asked once per subreddit here.
-  # Sweep mode always uses this list. Search mode uses it last: --subreddits wins, then the topics
-  # map below, then the archive's subreddit name search, then this list (and the header says so).
+  # Sweep mode always uses this list. Search mode never does (issue #80): --subreddits wins, then the
+  # topics map below, then the archive's subreddit name search, else the source is skipped with a note.
   subreddits:
     - salesforce
     - SalesforceDeveloper
