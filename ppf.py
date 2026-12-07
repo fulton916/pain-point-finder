@@ -327,13 +327,16 @@ def fetch_source(mod, session: requests.Session, cfg: dict, query: str, since: d
     # The answer is whole but its info sentence matters and the cache cannot replay it (Hacker News: the
     # title+text retry, issue #72), so it is not cached.
     no_cache: list[str] = []
+    # Where a source's window was cut short, the oldest date it covered in full (Reddit, issue #81).
+    reached: dict[str, datetime] = {}
     try:
-        records = mod.search(session, cfg, query, since, info=info, notes=notes, no_cache=no_cache, **options)
+        records = mod.search(session, cfg, query, since, info=info, notes=notes, no_cache=no_cache,
+                             reached=reached, **options)
     except common.SourceSkipped as e:
         return {"skipped": str(e)}
     except SOURCE_ERRORS as e:
         return {"error": e}
-    return {"records": records, "info": info, "notes": notes, "no_cache": no_cache}
+    return {"records": records, "info": info, "notes": notes, "no_cache": no_cache, "reached": reached}
 
 
 def run_search(cfg: dict, query: str, sources: list[str], since_text: str, refresh: bool, limit: int,
@@ -447,6 +450,10 @@ def _fetch_all(cfg, query, sources, since, scope, refresh, store, session, repos
                 store.log_query(query, name, scope, now.isoformat(), records)
             log.info("%s: %d new records stored, %d updated", name, inserted, updated)
         per_source[name] = {"records": len(records), "from_cache": from_cache}
+        if not from_cache and (fetched[short].get("reached") or {}).get(name):
+            # The window was cut short (issue #81): the trend marks the half-years before this date.
+            # A cut-short answer has a note, so it is never cached and never comes back from the cache.
+            per_source[name]["partial_back_to"] = fetched[short]["reached"][name].date().isoformat()
         if info or notes:
             per_source[name]["note"] = " ".join(info + notes)
             source_notes.extend(info + notes)
@@ -547,6 +554,11 @@ def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, p
         buckets, outside = trend_buckets(all_records, answered, since, now)
         result["meta"]["trend"] = buckets
         result["meta"]["trend_outside"] = outside
+        # Issue #81: a source whose window was cut short, with the date it reached back to. Only when one was,
+        # so a full answer prints exactly what it printed before.
+        partial = {n: per_source[n]["partial_back_to"] for n in answered if per_source.get(n, {}).get("partial_back_to")}
+        if partial:
+            result["meta"]["trend_partial"] = partial
     return result
 
 
@@ -592,11 +604,28 @@ def trend_buckets(records: list[dict], sources: list[str], since: datetime,
     return buckets, outside
 
 
+def half_year_end(label: str) -> datetime:
+    """The first moment after half-year `label` (2025H1 ends at 2025-07-01, 2025H2 at 2026-01-01), UTC."""
+    year, half = int(label[:4]), int(label[-1])
+    return datetime(year, 7, 1, tzinfo=timezone.utc) if half == 1 else datetime(year + 1, 1, 1, tzinfo=timezone.utc)
+
+
 def trend_lines(meta: dict) -> list[str]:
-    """One line per source: `reddit: 2024H2 12, 2025H1 31, 2025H2 44`, plus the count left out when any was."""
+    """One line per source: `reddit: 2024H2 12, 2025H1 31, 2025H2 44`, plus the count left out when any was.
+    A source in meta.trend_partial (its window was cut short, issue #81) reads
+    `reddit (partial: back to 2026-09-07): 2025H1 -, 2025H2 -, 2026H1 -, 2026H2 12`: a half-year that ended
+    on or before the date reached was not searched, so it prints `-`, never a 0 that would read as growth."""
     lines = []
+    partial = meta.get("trend_partial") or {}
     for name, counts in (meta.get("trend") or {}).items():
-        line = f"{name}: " + ", ".join(f"{label} {n}" for label, n in counts.items())
+        reached = partial.get(name)
+        if reached:
+            cut = datetime.fromisoformat(reached).replace(tzinfo=timezone.utc)
+            shown = {label: ("-" if half_year_end(label) <= cut else n) for label, n in counts.items()}
+            head = f"{name} (partial: back to {reached})"
+        else:
+            shown, head = counts, name
+        line = f"{head}: " + ", ".join(f"{label} {n}" for label, n in shown.items())
         left_out = (meta.get("trend_outside") or {}).get(name, 0)
         if left_out:
             line += f", outside the window or undated {left_out}"

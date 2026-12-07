@@ -96,7 +96,8 @@ def run_cli(argv: list[str], refuse_words: set[str] = frozenset()) -> tuple[int,
          mock.patch.object(requests.Session, "get", side_effect=fake_archive(refuse_words)) as get, \
          mock.patch("time.sleep"), redirect_stdout(out):
         rc = ppf.main(argv)
-    searched = [c.kwargs["params"]["subreddit"] for c in get.call_args_list if c.args[0] == POSTS_URL]
+    # Each subreddit once, in the order asked: since issue #81 a long window is asked in two parts.
+    searched = list(dict.fromkeys(c.kwargs["params"]["subreddit"] for c in get.call_args_list if c.args[0] == POSTS_URL))
     looked_up = [c.kwargs["params"]["subreddit"] for c in get.call_args_list if c.args[0] == NAMES_URL]
     return rc, out.getvalue(), searched, looked_up
 

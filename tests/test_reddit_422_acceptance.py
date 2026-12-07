@@ -226,8 +226,10 @@ class DoneWhen2_ReproduceReturnsRowsOrFailsFastWithNote(unittest.TestCase):
     def test_answered_first_time_is_one_request_no_note(self):
         rc, out, clock, arch = run_cli(REPRO + ["--format", "json"], never)
         self.assertEqual(rc, 0, out)
-        self.assertEqual(len(arch.calls), 1)
-        self.assertNotIn("before", arch.calls[0])
+        # Issue #81: a 1-year window is asked in two parts, the newest 90-day slice, then the rest at once.
+        self.assertEqual(len(arch.calls), 2)
+        self.assertEqual(int(arch.calls[0]["before"]) - int(arch.calls[0]["after"]), 90 * DAY)
+        self.assertEqual(arch.calls[1]["before"], arch.calls[0]["after"])
         note = json.loads(out)["meta"]["note"].lower()
         self.assertNotIn("not the whole window", note)
         self.assertNotIn("skipped", note)
@@ -247,7 +249,8 @@ class DoneWhen3_UnitTestsCoverFallbackAndNote(unittest.TestCase):
         notes = []
         with mock.patch.object(time, "sleep", clock.sleep), mock.patch.object(time, "monotonic", clock.monotonic):
             recs = collect_reddit.search(session, cfg, "flow", since, subreddits=["salesforceadmin"], notes=notes)
-        slices = [c for c in arch.calls if "before" in c]
+        # The answered slices (issue #81: the rest-of-window request after the newest slice is refused here).
+        slices = [c for c in arch.calls if "before" in c and not long_windows(c)]
         self.assertGreaterEqual(len(slices), 4)
         for a, b in zip(slices, slices[1:]):
             self.assertEqual(int(b["before"]), int(a["after"]), "slices must touch, newest first")

@@ -250,7 +250,9 @@ class ReproduceCommand(unittest.TestCase):
         self.assertGreater(result["meta"]["per_source"]["reddit"]["records"], 0)
 
     def test_partial_window_returns_rows_and_a_note_with_the_date_and_advice(self):
-        result, clock, calls = self.run_search(whole_window)
+        # Issue #81: search mode asks the newest slice first, so the refusal that cuts the window short is
+        # the one for the rest of it (any window over 100 days here).
+        result, clock, calls = self.run_search(lambda p, n: p["before"] - p["after"] > 100 * DAY)
         self.assertLess(clock.now, 30)
         self.assertGreater(result["meta"]["per_source"]["reddit"]["records"], 0)
         note = result["meta"]["per_source"]["reddit"]["note"]
@@ -262,7 +264,7 @@ class ReproduceCommand(unittest.TestCase):
 
     def test_whole_window_answered_has_no_partial_note(self):
         result, _, calls = self.run_search(lambda p, n: False)
-        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(calls), 2, "issue #81: the newest slice, then the rest of the 1-year window")
         self.assertNotIn("back to", result["meta"]["per_source"]["reddit"].get("note", ""))
 
     def test_skipped_subreddit_note_says_what_to_try(self):
