@@ -248,7 +248,10 @@ class DoneWhen3MissingKey(DoctorAcceptanceBase):
         notes = []
         with mock.patch.dict("os.environ", {}, clear=True), \
              mock.patch.object(requests.Session, "get", side_effect=AssertionError("no request without a key")):
-            module.search(requests.Session(), common.load_config(), "flow", None, notes=notes)
+            try:
+                module.search(requests.Session(), common.load_config(), "flow", None, notes=notes)
+            except common.SourceSkipped as e:  # issue #80: the skip sentence comes with the exception
+                notes.append(str(e))
         return notes
 
     def test_missing_youtube_key_same_wording_as_search(self):

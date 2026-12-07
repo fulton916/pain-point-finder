@@ -393,12 +393,11 @@ class MissingKeyTests(unittest.TestCase):
 
     def test_without_the_key_the_source_is_skipped_with_a_note_and_no_request(self):
         session = FakeSession()
-        notes: list[str] = []
-        with no_key():
-            records = collect_youtube.search(session, CFG, "x", SINCE, notes=notes)
-        self.assertEqual(records, [])
+        # Issue #80: the skip is an exception carrying the header sentence, not an empty answer.
+        with no_key(), self.assertRaises(collect_youtube.SourceSkipped) as cm:
+            collect_youtube.search(session, CFG, "x", SINCE, notes=[])
         self.assertEqual(session.calls, [])
-        self.assertEqual(notes, ["youtube skipped: YOUTUBE_API_KEY is empty in .env (see README, Getting a YouTube API key)."])
+        self.assertEqual([str(cm.exception)], ["youtube skipped: YOUTUBE_API_KEY is empty in .env (see README, Getting a YouTube API key)."])
 
     def test_hn_and_yt_without_the_key_still_prints_hacker_news_and_says_youtube_was_skipped(self):
         hn_record = common.make_record(source="hackernews", url="https://news.ycombinator.com/item?id=1", title="Running shoes thread",
@@ -412,7 +411,8 @@ class MissingKeyTests(unittest.TestCase):
             self.assertTrue(hn.called)
             text = ppf.format_md(result)
             self.assertIn("hackernews (1 records, fetched)", text)
-            self.assertIn("youtube (0 records, fetched; youtube skipped: YOUTUBE_API_KEY is empty in .env", text)
+            self.assertIn("youtube skipped: YOUTUBE_API_KEY is empty in .env", text)  # issue #80: skipped, not fetched
+            self.assertTrue(result["meta"]["per_source"]["youtube"]["skipped"])
             self.assertIn("[Running shoes thread](https://news.ycombinator.com/item?id=1)", text)
             self.assertIn("youtube skipped: YOUTUBE_API_KEY is empty", result["meta"]["note"])
             self.assertIn("youtube skipped", result["meta"]["per_source"]["youtube"]["note"])

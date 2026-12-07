@@ -380,7 +380,7 @@ class WithoutGithubTokenTheHeaderSaysDiscussionsSkippedAndTheOtherSourcesStillPr
 
     def test_the_header_says_github_discussions_was_skipped_for_want_of_the_token(self):
         header = self.run.header
-        self.assertIn("github_discussions (0 records, fetched; github_discussions skipped: GITHUB_TOKEN", header)
+        self.assertIn("github_discussions skipped: GITHUB_TOKEN", header)  # issue #80: shown as skipped
         self.assertNotIn("failed", header)
 
     def test_no_graphql_request_is_sent_and_no_authorization_header_is_built(self):

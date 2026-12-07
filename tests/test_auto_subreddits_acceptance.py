@@ -233,16 +233,17 @@ class DoneWhen3_NoTopicMatchUsesNameSearchTopThreeLargestFirst(unittest.TestCase
         self.assertEqual(searched, ["Espresso", "CoffeeGrinders"])
         self.assertIn("name search", reddit_part(sources_header(out)).lower())
 
-    def test_name_search_with_nothing_above_the_floor_falls_back_to_config_default_and_says_so(self):
+    def test_name_search_with_nothing_above_the_floor_skips_reddit_and_says_so(self):
+        # Issue #80: no fallback to reddit.subreddits in search mode.
         rc, out, searched, looked_up = run_cli(["search", "zygomatic", "--sources", "rd", "--refresh"])
         self.assertEqual(rc, 0, out)
         self.assertEqual(looked_up, ["zygomatic"])
-        default = [s.lower() for s in load_config()["reddit"]["subreddits"]]
-        self.assertEqual([s.lower() for s in searched], default)
-        part = reddit_part(sources_header(out))
-        self.assertIn("default", part.lower())
+        self.assertEqual(searched, [])
+        header = sources_header(out)
+        self.assertIn("reddit skipped: no topic in config.yaml matched", header)
+        self.assertIn("--subreddits", header)
         for s in load_config()["reddit"]["subreddits"]:
-            self.assertIn(f"r/{s}", part)
+            self.assertNotIn(f"r/{s}", header)
 
 
 class DoneWhen4_SalesforceStillConfiguredAndFlagOverridesEverything(unittest.TestCase):

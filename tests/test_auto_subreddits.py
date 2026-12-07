@@ -114,6 +114,18 @@ def run(session, query, cfg=CFG, **options):
     return records, info, notes
 
 
+def skipped(test, session, query, cfg=CFG):
+    """Issue #80: when nothing chooses a subreddit the source raises SourceSkipped and sends no posts request.
+    Returns the skip sentence."""
+    with test.assertRaises(common.SourceSkipped) as cm:
+        run(session, query, cfg)
+    test.assertEqual(calls(session, POSTS), [])
+    note = str(cm.exception)
+    test.assertTrue(note.startswith("reddit skipped: no topic in config.yaml matched and "), note)
+    test.assertTrue(note.endswith("; pass --subreddits <names> to ask it."), note)
+    return note
+
+
 class TopicMapTest(unittest.TestCase):
     def test_whole_word_match_ignoring_case(self):
         self.assertEqual(collect_reddit.topic_subreddits(CFG, "best RUNNING shoes"),
@@ -214,13 +226,10 @@ class NameSearchFallbackTest(unittest.TestCase):
         self.assertIn("refused the name search for 'starter'", info[0])
         self.assertEqual(notes, [])
 
-    def test_every_word_throttled_falls_back_to_the_config_default(self):
+    def test_every_word_throttled_skips_the_source(self):
         session = session_with(refuse_words={"sourdough", "starter", "hydration"})
-        records, info, notes = run(session, "sourdough starter hydration")
-        self.assertEqual([p["subreddit"] for p in calls(session, POSTS)], ["salesforce", "SalesforceDeveloper", "salesforceadmin"])
-        self.assertIn("config default", info[0])
-        self.assertIn("refused the name search for 'sourdough', 'starter', 'hydration'", info[0])
-        self.assertEqual(len(records), 3)
+        note = skipped(self, session, "sourdough starter hydration")
+        self.assertIn("refused the name search for 'sourdough', 'starter', 'hydration'", note)
 
     def test_other_http_errors_from_the_name_search_still_raise(self):
         session = mock.Mock()
@@ -232,35 +241,31 @@ class NameSearchFallbackTest(unittest.TestCase):
 
 
 class ConfigDefaultTest(unittest.TestCase):
-    def test_no_topic_and_nothing_found_uses_the_config_list_and_says_so(self):
+    # Issue #80: no fallback to reddit.subreddits in search mode; the source is skipped with the reason.
+    def test_no_topic_and_nothing_found_skips_and_says_so(self):
         session = session_with()
-        records, info, notes = run(session, "zzqqxx")
+        note = skipped(self, session, "zzqqxx")
         self.assertEqual([p["subreddit"] for p in calls(session, NAMES)], ["zzqqxx"])
-        self.assertEqual([p["subreddit"] for p in calls(session, POSTS)], ["salesforce", "SalesforceDeveloper", "salesforceadmin"])
-        self.assertIn("config default", info[0])
-        self.assertIn("found no public subreddit with 10,000+ subscribers for 'zzqqxx'", info[0])
+        self.assertIn("found no public subreddit with 10,000+ subscribers for 'zzqqxx'", note)
 
     def test_only_skip_words_means_no_name_search_request(self):
         session = session_with()
-        records, info, notes = run(session, "best for the a")
+        note = skipped(self, session, "best for the a")
         self.assertEqual(calls(session, NAMES), [])
-        self.assertEqual([p["subreddit"] for p in calls(session, POSTS)], ["salesforce", "SalesforceDeveloper", "salesforceadmin"])
-        self.assertIn("no words worth a name search", info[0])
+        self.assertIn("no words worth a name search", note)
 
     def test_no_name_search_endpoint_means_no_name_search(self):
         cfg = copy.deepcopy(CFG)
         del cfg["reddit"]["subreddit_search_endpoint"]
         session = session_with()
-        records, info, notes = run(session, "sourdough starter", cfg)
+        note = skipped(self, session, "sourdough starter", cfg)
         self.assertEqual(calls(session, NAMES), [])
-        self.assertEqual([p["subreddit"] for p in calls(session, POSTS)], ["salesforce", "SalesforceDeveloper", "salesforceadmin"])
-        self.assertIn("not configured", info[0])
+        self.assertIn("not configured", note)
 
-    def test_nothing_at_all_configured_is_a_clear_error(self):
+    def test_nothing_at_all_configured_skips_too(self):
         cfg = {"reddit": dict(CFG["reddit"], subreddits=[], topics={})}
         del cfg["reddit"]["subreddit_search_endpoint"]
-        with self.assertRaises(ValueError):
-            run(session_with(), "sourdough", cfg)
+        skipped(self, session_with(), "sourdough", cfg)
 
 
 class FlagOverrideTest(unittest.TestCase):

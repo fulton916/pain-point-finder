@@ -41,6 +41,7 @@ import requests
 from common import (
     RateLimited,
     STATS,
+    SourceSkipped,
     USER_AGENT,
     _STATS_LOCK,
     _rate_limit_wait,
@@ -280,16 +281,13 @@ def nodes_to_records(nodes: list[dict], fetched_at: str, body_max_chars: int, mi
 
 def search(session: requests.Session, cfg: dict, query: str, since: datetime, **options) -> list[dict]:
     """One question in, validated records out. Options: repos (list; empty means all of GitHub, shared
-    with the issues source through --repos); notes (list[str]): when the token is missing, the sentence
-    saying the source was skipped is appended, so ppf.py prints it in the header and meta.note and does
-    not cache the partial answer. Other options belong to other sources."""
+    with the issues source through --repos); notes (list[str]): a sentence saying paging stopped early
+    because the GraphQL budget ran low. Without the token SourceSkipped is raised with NO_TOKEN and no
+    request is sent (ppf.py prints it as a skipped source, issue #80). Other options belong to other sources."""
     gd = cfg["github_discussions"]
     if not env("GITHUB_TOKEN"):
-        why = NO_TOKEN
-        log.warning("%s", why)
-        if options.get("notes") is not None:
-            options["notes"].append(why)
-        return []
+        log.warning("%s", NO_TOKEN)
+        raise SourceSkipped(NO_TOKEN)  # ppf.py: skipped, not cached, no trend line (issue #80)
     repos = options.get("repos")
     if repos is None:
         repos = gd.get("search_repos") or []

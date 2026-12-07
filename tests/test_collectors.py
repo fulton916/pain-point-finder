@@ -137,6 +137,7 @@ SE_CFG = {
         "endpoint": "https://api.stackexchange.com/2.3/search/advanced",
         "site": "salesforce", "pagesize": 100, "delay_seconds": 0, "body_max_chars": 2000,
         "search_min_score": 0, "search_max_pages": 3, "search_in": "title",
+        "sites": {"salesforce": "salesforce"},
     }
 }
 
@@ -225,13 +226,17 @@ class StackExchangeTests(unittest.TestCase):
         self.assertEqual(common.redact("url?key=abc123key&site=x"), "url?key=***&site=x")
         common.SECRETS.discard("abc123key")
 
-    def test_search_uses_the_config_site_unless_an_option_overrides_it(self):
+    def test_search_skips_without_a_site_unless_an_option_or_the_map_picks_one(self):
+        # Issue #80: search mode never falls back to stackexchange.site (the sweep default).
         since = datetime(2024, 11, 25, tzinfo=timezone.utc)
         with mock.patch.object(collect_se, "fetch_items", return_value=[SE_ITEM]) as fi:
-            collect_se.search(object(), SE_CFG, "flow", since)
-            self.assertEqual(fi.call_args.args[4], "salesforce")
+            with self.assertRaises(collect_se.SourceSkipped):
+                collect_se.search(object(), SE_CFG, "flow", since)
+            fi.assert_not_called()
             collect_se.search(object(), SE_CFG, "flow", since, site="stackoverflow")
             self.assertEqual(fi.call_args.args[4], "stackoverflow")
+            collect_se.search(object(), SE_CFG, "salesforce flow", since)
+            self.assertEqual(fi.call_args.args[4], "salesforce")
 
     def test_multi_word_question_sends_one_title_term_per_word(self):
         # Issue #43: the API's `title` parameter is an exact phrase, so "flow debug" found nothing.
@@ -388,15 +393,16 @@ class RedditTests(unittest.TestCase):
                 collect_reddit.fetch_posts(object(), RD_CFG, "flow", None, ["salesforce"], 100)
         self.assertEqual(gj.call_count, 1)
 
-    def test_search_uses_the_config_subreddits_unless_an_option_overrides_them(self):
+    def test_search_skips_without_subreddits_unless_an_option_gives_them(self):
+        # Issue #80: search mode never falls back to reddit.subreddits (the sweep list). RD_CFG has no topic
+        # map and no name-search endpoint, so nothing else can choose.
         since = datetime(2024, 11, 25, tzinfo=timezone.utc)
         with mock.patch.object(collect_reddit, "fetch_posts", return_value=[RD_POST]) as fp:
-            collect_reddit.search(object(), RD_CFG, "flow", since)
-            self.assertEqual(fp.call_args.args[4], ["salesforce", "salesforceadmin"])
+            with self.assertRaises(collect_reddit.SourceSkipped):
+                collect_reddit.search(object(), RD_CFG, "flow", since)
+            fp.assert_not_called()
             collect_reddit.search(object(), RD_CFG, "flow", since, subreddits=["sysadmin"])
             self.assertEqual(fp.call_args.args[4], ["sysadmin"])
-        with self.assertRaises(ValueError):
-            collect_reddit.search(object(), {"reddit": dict(RD_CFG["reddit"], subreddits=[])}, "flow", since)
 
 
 if __name__ == "__main__":

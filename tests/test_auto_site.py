@@ -103,11 +103,12 @@ class ChooseSiteTest(unittest.TestCase):
         self.assertEqual(site, "cooking")
         self.assertEqual(why, "stackexchange searched cooking.stackexchange.com (site map in config.yaml matched 'bread').")
 
-    def test_no_match_uses_the_config_default_and_says_so(self):
+    def test_no_match_skips_and_says_so(self):
+        # Issue #80: no fallback to the config default site in search mode.
         site, why = collect_se.choose_site(CFG, "quantum entanglement")
-        self.assertEqual(site, "salesforce")
-        self.assertIn("stackexchange searched salesforce.stackexchange.com (config default", why)
-        self.assertIn("--site", why)
+        self.assertEqual(site, "")
+        self.assertEqual(why, "stackexchange skipped: no word in stackexchange.sites matched the question; "
+                              "pass --site <name> to ask it.")
 
     def test_site_host(self):
         self.assertEqual(collect_se.site_host("cooking"), "cooking.stackexchange.com")
@@ -139,10 +140,12 @@ class SearchTest(unittest.TestCase):
         self.assertEqual(info, ["stackexchange searched cooking.stackexchange.com (site map in config.yaml matched 'bread')."])
         self.assertEqual(records[0]["source"], "stackexchange")
 
-    def test_no_match_default(self):
-        site, info, _ = self.run_search("quantum entanglement")
-        self.assertEqual(site, "salesforce")
-        self.assertIn("config default", info[0])
+    def test_no_match_skips(self):
+        info = []
+        with mock.patch.object(collect_se, "fetch_items") as fi, self.assertRaises(collect_se.SourceSkipped):
+            collect_se.search(object(), CFG, "quantum entanglement", SINCE, info=info)
+        fi.assert_not_called()
+        self.assertEqual(info, [])
 
     def test_site_option_wins(self):
         site, info, _ = self.run_search("how to keep bread from going stale", site="stackoverflow")
@@ -203,7 +206,8 @@ class RealConfigTest(unittest.TestCase):
                 self.assertEqual(collect_se.choose_site(self.cfg, query)[0], site)
 
     def test_salesforce_question_with_no_flags_stays_on_salesforce(self):
-        self.assertEqual(collect_se.choose_site(self.cfg, "report filter on a lookup field")[0], "salesforce")
+        # Issue #80: a question with no mapped word is skipped, not sent to salesforce by default.
+        self.assertEqual(collect_se.choose_site(self.cfg, "report filter on a lookup field")[0], "")
         self.assertEqual(collect_se.choose_site(self.cfg, "Salesforce report export limit")[0], "salesforce")
 
     def test_vague_flow_is_listed_last_so_other_topics_win(self):
@@ -258,7 +262,7 @@ class PpfHeaderTest(unittest.TestCase):
         self.assertIn("|site=auto|", ppf.search_scope(self.cfg, "24m", None, None))
         self.assertIn("|site=cooking|", ppf.search_scope(self.cfg, "24m", None, None, site="cooking"))
         # Issue #43: answers cached under the old exact-phrase rule are not served.
-        self.assertTrue(ppf.search_scope(self.cfg, "24m", None, None).endswith("|se_match=terms"))
+        self.assertIn("|se_match=terms", ppf.search_scope(self.cfg, "24m", None, None))
 
     def test_command_line_json_carries_the_note(self):
         self.cfg["paths"]["store"] = ":memory:"

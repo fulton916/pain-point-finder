@@ -60,6 +60,7 @@ import requests
 
 from common import (
     SECRETS,
+    SourceSkipped,
     _rate_limit_wait,
     STATS,
     USER_AGENT,
@@ -397,22 +398,18 @@ def purge_old_rows(store, cfg: dict, now: datetime | None = None) -> int:
 
 def search(session: requests.Session, cfg: dict, query: str, since: datetime, **options) -> list[dict]:
     """One question in, validated records out. Options: info (list[str]): a sentence saying how many
-    videos were read and what the run spent; notes (list[str]): when the key is missing, the sentence saying
-    YouTube was skipped (ppf.py prints both in the header and meta.note and does not cache a partial
-    answer); store (Store): where old YouTube rows are purged. Other options belong to other sources."""
+    videos were read and what the run spent (ppf.py prints it in the header and meta.note). Without the key
+    SourceSkipped is raised with NO_KEY and no request is sent (a skipped source, issue #80); store (Store): where old YouTube rows are purged. Other options belong to other sources."""
     global _WARNED_NO_KEY
     yt = cfg["youtube"]
     if not " ".join(query.split()):
         raise ValueError("youtube: the question has no words")
     key = api_key()
     if not key:
-        why = NO_KEY
         if not _WARNED_NO_KEY:
-            log.warning("%s", why)
+            log.warning("%s", NO_KEY)
             _WARNED_NO_KEY = True
-        if options.get("notes") is not None:
-            options["notes"].append(why)
-        return []
+        raise SourceSkipped(NO_KEY)  # ppf.py: skipped, not cached, no trend line (issue #80)
     budget = Budget(int(yt.get("max_units", 600)), int(yt.get("search_list_cost", 1)))
     records, read, disabled = collect(session, cfg, query, since, key, budget, int(yt.get("search_min_likes", 0)))
     skipped = f", {disabled} skipped (comments disabled or video unavailable)" if disabled else ""

@@ -92,7 +92,8 @@ class DoneWhen1_SearchInterfaceAndRecordFormat(unittest.TestCase):
         session = mock.Mock()
         session.get.side_effect = [ok([POST]), ok([]), ok([])]
         with mock.patch.object(collect_reddit.time, "sleep"), mock.patch.object(common.time, "sleep"):
-            collect_reddit.search(session, CFG, "flow failing", SINCE)
+            # Issue #80: no fallback to the config list in search mode, so the three are named here.
+            collect_reddit.search(session, CFG, "flow failing", SINCE, subreddits=["salesforce", "SalesforceDeveloper", "salesforceadmin"])
         self.assertEqual(session.get.call_count, 3)
         subs = []
         for call in session.get.call_args_list:
@@ -164,7 +165,7 @@ class DoneWhen2_GetJsonDelayRetryAndSkip(unittest.TestCase):
         session.get.side_effect = [ok([]), ok([]), ok([])]
         slept = []
         with mock.patch.object(collect_reddit.time, "sleep", side_effect=slept.append):
-            collect_reddit.search(session, CFG, "flow", SINCE)
+            collect_reddit.search(session, CFG, "flow", SINCE, subreddits=["salesforce", "SalesforceDeveloper", "salesforceadmin"])  # issue #80: named
         self.assertEqual(slept.count(7), 2, f"expected two 7s waits, got {slept}")
 
     def test_422_timeout_is_retried(self):
@@ -310,12 +311,14 @@ class DoneWhen5_DocsAndEndToEnd(unittest.TestCase):
              mock.patch.object(common, "load_env"), \
              mock.patch.object(requests.Session, "get", side_effect=answers) as get, \
              mock.patch.object(collect_reddit.time, "sleep"), redirect_stdout(out):
-            rc = ppf.main(["search", "x", "--sources", "reddit", "--refresh"])
+            # Issue #80: "x" chooses no subreddit, so --subreddits names them (no fallback to the config list).
+            rc = ppf.main(["search", "x", "--sources", "reddit", "--refresh",
+                           "--subreddits", "salesforce,SalesforceDeveloper,salesforceadmin"])
         text = out.getvalue()
         self.assertEqual(rc, 0, text)
         self.assertEqual(get.call_count, 3)
-        # Since #22 the header also says which subreddits were searched and why ("x" has no topic word).
-        self.assertIn("reddit (1 records, fetched; reddit searched r/salesforce, r/SalesforceDeveloper, r/salesforceadmin", text)
+        # Since #22 the header also says which subreddits were searched and why.
+        self.assertIn("reddit (1 records, fetched; reddit searched r/salesforce, r/salesforceadmin, r/salesforcedeveloper", text)
         self.assertIn("https://www.reddit.com/r/salesforce/comments/abc123/", text)
         self.assertIn("42 " + ppf.UNITS["reddit"], text)
         self.assertIn("arctic_shift", text)  # attribution line printed with the result
