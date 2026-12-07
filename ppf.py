@@ -294,9 +294,9 @@ def search_scope(cfg: dict, since_text: str, repos: list[str] | None, title_only
         title_only = bool(hn.get("title_only", True))
         if title_only:
             hn_retry = "on"
-    # Without --site the Stack Exchange source picks the site from the question (stackexchange.sites,
-    # then the config default), and without --subreddits the Reddit source chooses the same way (topic
-    # map, name search, config default), so the scope says "auto" instead of naming a site or list that
+    # Without --site the Stack Exchange source picks the site from the question (stackexchange.sites, else
+    # it is skipped), and without --subreddits the Reddit source chooses the same way (topic map, name
+    # search, else skipped), so the scope says "auto" instead of naming a site or list that
     # may not have been searched. The question is in the cache key; the maps are not, so after editing
     # a map the same question needs --refresh once.
     site = site or "auto"
@@ -843,10 +843,10 @@ def build_parser() -> argparse.ArgumentParser:
     title.add_argument("--no-title-only", action="store_true", help="Hacker News: match title and text")
     s.add_argument("--site", help="Stack Exchange only: site to search by its API name, e.g. salesforce, cooking, stackoverflow. "
                    "Without it the question picks the site: the stackexchange.sites map in config.yaml (first matching word "
-                   "wins), else stackexchange.site; the header says which")
+                   "wins), else the source is skipped with a note; the header says which")
     s.add_argument("--subreddits", help="Reddit only: comma list of subreddits to search, e.g. salesforce,SalesforceDeveloper. "
                    "Without it the question picks them: the reddit.topics map in config.yaml, else the archive's subreddit "
-                   "name search (largest first, at most 3), else reddit.subreddits; the header says which")
+                   "name search (largest first, at most 3), else the source is skipped with a note; the header says which")
     s.add_argument("--apps", help="App Store only: comma list of app ids to read, e.g. 426826309,387771637 (the number after "
                    "'id' in an apps.apple.com link). Without it the question picks up to 3 apps through the iTunes Search "
                    "API; the header says which")
