@@ -191,7 +191,7 @@ class RealConfigTest(unittest.TestCase):
             "home repair of a leaking roof": "diy",
             "plumbing under the sink": "diy",
             "visa for a flight to Japan": "travel",
-            "VA claim denied, what next": "law",
+            "VA claim denied, what next": "",  # issue #86: no VA entry, so se is skipped
             "legal help with a landlord": "law",
             "parenting a toddler who will not sleep": "parenting",
             "garden tomatoes wilting": "gardening",

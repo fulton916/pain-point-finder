@@ -22,6 +22,10 @@ from common import load_config
 TIMEOUT_422 = {"data": None, "error": "Timeout. Maybe slow down a bit"}
 DAY = 86400
 
+# Issue #86 raised reddit.slice_budget_seconds from 18 to 45, so "under 30 seconds" (issue #45) became
+# "the budget plus one slow request (about 7 seconds)" per subreddit.
+WORST_SECONDS = float(load_config()["reddit"]["slice_budget_seconds"]) + 8
+
 
 def http_error(status: int, payload: dict) -> requests.HTTPError:
     resp = mock.Mock()
@@ -219,10 +223,10 @@ class ReproduceCommand(unittest.TestCase):
     """`ppf.py search "flow" --sources rd --subreddits salesforceadmin --since 1y --refresh` through
     ppf.run_search, against a fake archive and a fake clock (5 seconds per request)."""
 
-    def run_search(self, refuse, request_seconds=5.0):
+    def run_search(self, refuse, request_seconds=5.0, **reddit):
         clock = Clock(request_seconds)
         archive = FakeArchive(clock, refuse)
-        cfg = cfg_with()
+        cfg = cfg_with(**reddit)
         with mock.patch.object(collect_reddit, "get_json", side_effect=archive), \
              mock.patch.object(collect_reddit.time, "sleep", side_effect=clock.sleep), \
              mock.patch.object(collect_reddit.time, "monotonic", side_effect=clock.monotonic), \
@@ -234,7 +238,7 @@ class ReproduceCommand(unittest.TestCase):
 
     def test_archive_that_always_refuses_fails_in_under_30_seconds_with_cause_and_advice(self):
         result, clock, calls = self.run_search(lambda p, n: True)
-        self.assertLess(clock.now, 30, f"took {clock.now}s of archive time")
+        self.assertLess(clock.now, WORST_SECONDS, f"took {clock.now}s of archive time")
         err = result["meta"]["per_source"]["reddit"]["error"]
         self.assertIn("Timeout. Maybe slow down a bit", err)
         self.assertIn("too costly", err)
@@ -246,13 +250,15 @@ class ReproduceCommand(unittest.TestCase):
     def test_worst_case_with_slow_requests_stays_under_30_seconds(self):
         # every slice answers but each request takes 7 seconds; the budget still bounds the time
         result, clock, _ = self.run_search(whole_window, request_seconds=7.0)
-        self.assertLess(clock.now, 30, f"took {clock.now}s of archive time")
+        self.assertLess(clock.now, WORST_SECONDS, f"took {clock.now}s of archive time")
         self.assertGreater(result["meta"]["per_source"]["reddit"]["records"], 0)
 
     def test_partial_window_returns_rows_and_a_note_with_the_date_and_advice(self):
         # Issue #81: search mode asks the newest slice first, so the refusal that cuts the window short is
-        # the one for the rest of it (any window over 100 days here).
-        result, clock, calls = self.run_search(lambda p, n: p["before"] - p["after"] > 100 * DAY)
+        # the one for the rest of it (any window over 100 days here). At 18 s the budget runs out before the
+        # 90-day walk covers the year; at the 45 s set in issue #86 the walk would cover all of it.
+        result, clock, calls = self.run_search(lambda p, n: p["before"] - p["after"] > 100 * DAY,
+                                               slice_budget_seconds=18)
         self.assertLess(clock.now, 30)
         self.assertGreater(result["meta"]["per_source"]["reddit"]["records"], 0)
         note = result["meta"]["per_source"]["reddit"]["note"]

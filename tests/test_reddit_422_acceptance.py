@@ -28,6 +28,10 @@ from common import ROOT, load_config
 
 TIMEOUT_422 = {"data": None, "error": "Timeout. Maybe slow down a bit"}
 DAY = 86400
+
+# Issue #86 raised reddit.slice_budget_seconds from 18 to 45, so "under 30 seconds" (issue #45) became
+# "the budget plus one slow request (about 7 seconds)" per subreddit.
+WORST_SECONDS = float(load_config()["reddit"]["slice_budget_seconds"]) + 8
 REPRO = ["search", "flow", "--sources", "rd", "--subreddits", "salesforceadmin", "--since", "1y", "--refresh"]
 
 
@@ -164,7 +168,7 @@ class DoneWhen1_CauseCheckedAndWrittenWithDate(unittest.TestCase):
 
 
 class DoneWhen2_ReproduceReturnsRowsOrFailsFastWithNote(unittest.TestCase):
-    """The reproduce command returns rows, or fails in under 30 seconds with a header note that
+    """The reproduce command returns rows, or fails within WORST_SECONDS (30 before issue #86) with a header note that
     names the cause and what to try."""
 
     def test_archive_refusing_long_windows_still_returns_rows(self):
@@ -173,7 +177,7 @@ class DoneWhen2_ReproduceReturnsRowsOrFailsFastWithNote(unittest.TestCase):
         header = sources_header(out)
         self.assertRegex(header, r"reddit \([1-9]\d* records?", header)
         self.assertNotIn("failed", header)
-        self.assertLess(clock.now, 30, f"took {clock.now}s on the fake clock")
+        self.assertLess(clock.now, WORST_SECONDS, f"took {clock.now}s on the fake clock")
 
     def test_rows_returned_from_slices_carry_a_partial_note_with_date_and_advice_when_window_not_covered(self):
         rc, out, clock, arch = run_cli(REPRO + ["--format", "json"], long_windows)
@@ -190,12 +194,12 @@ class DoneWhen2_ReproduceReturnsRowsOrFailsFastWithNote(unittest.TestCase):
 
     def test_archive_refusing_every_keyword_search_fails_in_under_30_seconds(self):
         rc, out, clock, arch = run_cli(REPRO, always, refuse_seconds=1.0)
-        self.assertLess(clock.now, 30, f"took {clock.now}s on the fake clock; calls={len(arch.calls)}")
+        self.assertLess(clock.now, WORST_SECONDS, f"took {clock.now}s on the fake clock; calls={len(arch.calls)}")
 
     def test_refusals_that_take_seven_seconds_still_fail_in_under_30_seconds(self):
         # The comment says a running query takes up to ~7 s; charge every refusal that much.
         rc, out, clock, arch = run_cli(REPRO, always, refuse_seconds=7.0, answer_seconds=7.0)
-        self.assertLess(clock.now, 30, f"took {clock.now}s on the fake clock; calls={len(arch.calls)}")
+        self.assertLess(clock.now, WORST_SECONDS, f"took {clock.now}s on the fake clock; calls={len(arch.calls)}")
 
     def test_total_failure_header_names_the_cause(self):
         rc, out, clock, arch = run_cli(REPRO, always)
