@@ -184,6 +184,9 @@ class LongDescriptionTests(unittest.TestCase):
         self.assertEqual(gr.max_description_chars({}), 1000)
         self.assertEqual(gr.max_description_chars({"github_repos": {"max_description_chars": 0}}), 0)
         self.assertEqual(gr.max_description_chars(load_config()), 1000)
+        self.assertEqual(gr.max_description_chars({"github_repos": {"max_description_chars": None}}), 1000)
+        with self.assertRaisesRegex(ValueError, "max_description_chars"):
+            gr.max_description_chars({"github_repos": {"max_description_chars": "1k"}})
 
     def test_search_applies_the_config_limit(self):
         session = FakeSession([{"total_count": 2, "items": [repo(name="spam/x", description="y" * 5000),

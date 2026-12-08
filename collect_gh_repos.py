@@ -52,8 +52,16 @@ ATTRIBUTION = ("GitHub repositories (gr): stars count people who starred a repos
 
 
 def max_description_chars(cfg: dict) -> int:
-    """github_repos.max_description_chars (issue #85): 1000 when unset, 0 turns the rule off."""
-    return int((cfg.get("github_repos") or {}).get("max_description_chars", 1000) or 0)
+    """github_repos.max_description_chars (issue #85): 1000 when unset or blank, 0 turns the rule off.
+    Raises ValueError, naming the key, for a value that is not a whole number."""
+    value = (cfg.get("github_repos") or {}).get("max_description_chars")
+    if value is None:
+        return 1000
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        raise ValueError(f"config.yaml github_repos.max_description_chars must be a whole number "
+                         f"(0 turns the rule off), not {value!r}") from None
 
 
 def window_start(since: datetime) -> str:

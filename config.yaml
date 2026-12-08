@@ -191,7 +191,8 @@ github_repos:
   # Measured 2026-12-06 over 6 questions, 600 rows: real descriptions run 0 to 532 characters (none
   # between 351 and 500); the stuffed repositories that matched unrelated questions run 63,267 to 64,827.
   # 1000 dropped all 8 stuffed rows and no real one. The search reads descriptions, so a stuffed one
-  # matches almost any question. Each drop is logged; changing this retires cached answers.
+  # matches almost any question. Each drop is logged. The value is in the cache scope, so changing it
+  # makes every source (not only this one) fetch again once.
   max_description_chars: 1000
 
 stackexchange:
