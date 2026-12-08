@@ -21,6 +21,11 @@ GitHub gives them, score = stargazers_count, comments empty (open issues are not
 created_at = created_at, last_activity = pushed_at, status = `archived` for an archived repository, else
 empty (scoring.status_weights has Archived: 0.25, matched ignoring case).
 
+Keyword stuffing (issue #85): a repository whose raw description is longer than
+`github_repos.max_description_chars` (1000; 0 = off) is dropped before the body is cut, and each drop is
+logged with its name and length. Measured 2026-12-06 over 600 rows: real descriptions run 0 to 532
+characters, the stuffed repositories that matched unrelated questions 63,267 to 64,827.
+
 Token: the same GITHUB_TOKEN as `gh`. Without one the source runs unauthenticated (10 searches a minute
 instead of 30) and says so in the header, with the sentence collect_gh logs. Repository search shares
 GitHub's search budget with `gh`, so one question costs one request by default.
@@ -44,6 +49,11 @@ MAX_QUERY_CHARS = 256
 # Printed with every result that includes this source (ppf.py: header and meta.attribution).
 ATTRIBUTION = ("GitHub repositories (gr): stars count people who starred a repository, evidence of interest "
                "or use, not of a problem.")
+
+
+def max_description_chars(cfg: dict) -> int:
+    """github_repos.max_description_chars (issue #85): 1000 when unset, 0 turns the rule off."""
+    return int((cfg.get("github_repos") or {}).get("max_description_chars", 1000) or 0)
 
 
 def window_start(since: datetime) -> str:
@@ -129,13 +139,32 @@ def to_record(item: dict, fetched_at: str, body_max_chars: int) -> dict:
     )
 
 
-def items_to_records(items: list[dict], fetched_at: str, body_max_chars: int, keep_forks: bool = False) -> list[dict]:
+def too_long(item: dict, max_description_chars: int) -> int:
+    """The raw description's length when it is over max_description_chars (keyword stuffing, issue #85),
+    else 0. 0 as the limit turns the rule off; a missing or null description is never too long."""
+    if max_description_chars <= 0:
+        return 0
+    length = len(str(item.get("description") or ""))
+    return length if length > max_description_chars else 0
+
+
+def items_to_records(items: list[dict], fetched_at: str, body_max_chars: int, keep_forks: bool = False,
+                     max_description_chars: int = 0) -> list[dict]:
     """Drop forks unless keep_forks (a safety net: the search leaves them out already unless the question says
-    fork:true or fork:only), validate, dedupe by URL, most stars first."""
+    fork:true or fork:only), drop repositories whose raw description is over max_description_chars (0 = off;
+    read before the body is cut at body_max_chars, which hides the real length), validate, dedupe by URL,
+    most stars first."""
     records = []
     bad = 0
+    stuffed = 0
     for item in items:
         if item.get("fork") and not keep_forks:
+            continue
+        length = too_long(item, max_description_chars)
+        if length:
+            stuffed += 1
+            log.info("github_repos: dropped %s, description is %d characters (over %d)",
+                     item.get("full_name") or item.get("html_url") or "?", length, max_description_chars)
             continue
         rec = to_record(item, fetched_at, body_max_chars)
         problems = validate_record(rec)
@@ -146,6 +175,9 @@ def items_to_records(items: list[dict], fetched_at: str, body_max_chars: int, ke
         records.append(rec)
     if bad:
         log.warning("github_repos: %d invalid items skipped", bad)
+    if stuffed:
+        log.info("github_repos: %d repositories dropped for a description over %d characters",
+                 stuffed, max_description_chars)
     by_url = {r["url"]: r for r in records}
     return sorted(by_url.values(), key=lambda r: (-(r["score"] or 0), r["url"]))
 
@@ -163,7 +195,8 @@ def search(session: requests.Session, cfg: dict, query: str, since: datetime, **
     q = build_search_query(query, since)
     items = fetch_items(session, cfg, q, repr(query))
     keep_forks = any(t in q.lower() for t in ("fork:true", "fork:only"))
-    records = items_to_records(items, now_iso(), int(gr.get("body_max_chars", 500)), keep_forks)
+    records = items_to_records(items, now_iso(), int(gr.get("body_max_chars", 500)), keep_forks,
+                               max_description_chars(cfg))
     if since is not None:
         # A safety net: the query already says pushed:>=, so GitHub should never send an older repository.
         floor = window_start(since)

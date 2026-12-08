@@ -155,6 +155,50 @@ class RecordTests(unittest.TestCase):
         self.assertEqual([r["title"] for r in recs], ["a/high", "a/low"])
 
 
+class LongDescriptionTests(unittest.TestCase):
+    """Issue #85: a raw description over github_repos.max_description_chars is keyword stuffing."""
+
+    def test_over_limit_dropped_and_logged(self):
+        items = [repo(name="spam/stuffed", stars=9000, description="x" * 1001), repo(name="a/real", stars=5)]
+        with self.assertLogs("ppf", level="INFO") as logs:
+            recs = gr.items_to_records(items, FETCHED, 500, max_description_chars=1000)
+        self.assertEqual([r["title"] for r in recs], ["a/real"])
+        self.assertTrue(any("spam/stuffed" in m and "1001 characters" in m for m in logs.output))
+
+    def test_at_limit_kept(self):
+        recs = gr.items_to_records([repo(description="x" * 1000)], FETCHED, 500, max_description_chars=1000)
+        self.assertEqual(len(recs), 1)
+
+    def test_zero_turns_it_off(self):
+        recs = gr.items_to_records([repo(description="x" * 64000)], FETCHED, 500, max_description_chars=0)
+        self.assertEqual(len(recs), 1)
+
+    def test_missing_or_null_description_kept(self):
+        a = repo(name="a/none", description=None)
+        b = repo(name="a/missing")
+        del b["description"]
+        recs = gr.items_to_records([a, b], FETCHED, 500, max_description_chars=1000)
+        self.assertEqual(len(recs), 2)
+
+    def test_config_default_and_off(self):
+        self.assertEqual(gr.max_description_chars({}), 1000)
+        self.assertEqual(gr.max_description_chars({"github_repos": {"max_description_chars": 0}}), 0)
+        self.assertEqual(gr.max_description_chars(load_config()), 1000)
+
+    def test_search_applies_the_config_limit(self):
+        session = FakeSession([{"total_count": 2, "items": [repo(name="spam/x", description="y" * 5000),
+                                                             repo(name="a/real")]}])
+        with mock.patch.dict("os.environ", {"GITHUB_TOKEN": "tok"}):
+            recs = gr.search(session, CFG, "design skill", SINCE, info=[], notes=[])
+        self.assertEqual([r["title"] for r in recs], ["a/real"])
+
+    def test_limit_is_in_the_cache_scope(self):
+        on = ppf.search_scope({}, "24m", None, None)
+        off = ppf.search_scope({"github_repos": {"max_description_chars": 0}}, "24m", None, None)
+        self.assertIn("|gr_desc_max=1000", on)
+        self.assertNotEqual(on, off)
+
+
 class ScoringTests(unittest.TestCase):
     def setUp(self):
         self.scoring = load_config()["scoring"]
