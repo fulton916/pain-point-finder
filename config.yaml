@@ -239,8 +239,6 @@ stackexchange:
     law: law
     legal: law
     lawyer: law
-    "va claim": law
-    "va claims": law
     parenting: parenting
     garden: gardening
     gardening: gardening
@@ -392,13 +390,16 @@ reddit:
   # first request: it gives up after slice_retries + 1 refusals in a row (0 = no request after a refusal)
   # and starts no request more than slice_budget_seconds after the subreddit's first. Sweep mode (frozen)
   # still asks the whole window first and slices only after that is refused, the refusal counting as the
-  # first. A request takes up to about 7 seconds, so one subreddit is done in about 25 seconds at worst.
+  # first. A request takes up to about 7 seconds, so one subreddit is done in about 52 seconds at worst,
+  # and a search asking 3 subreddits (6 seconds apart) in about 2 minutes 50 seconds.
   # When the requests stop short, the header names the date reached and the --trend line says
   # "(partial: back to <date>)"; when none got through, the subreddit is skipped with a note.
   slice_days: 90
   slice_pause_seconds: 6
   slice_retries: 2
-  slice_budget_seconds: 18
+  # 45 since issue #86 (measured 2026-12-08 at 18, 30, 45 and 60): at 18 the budget ended every walk that
+  # got an answer, at 30 two of three; at 45 and 60 none, as three refusals in a row ended the walk first.
+  slice_budget_seconds: 45
   # The subreddit name search (no time window to narrow) retries a 422 this many times, pausing
   # timeout_pause_seconds (doubling: 10, 20, 40), then skips that word.
   timeout_retries: 3
