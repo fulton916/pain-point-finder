@@ -226,7 +226,7 @@ def fetch_in_slices(session: requests.Session, cfg: dict, query: str, since: dat
     span = full_span
     floor = timedelta(days=MIN_SLICE_DAYS)
     pause = float(rd.get("slice_pause_seconds", 6))
-    budget = float(rd.get("slice_budget_seconds", 18))
+    budget = float(rd.get("slice_budget_seconds", 45))
     retries = int(rd.get("slice_retries", 2))
     end = datetime.now(timezone.utc)
     posts: list[dict] = []

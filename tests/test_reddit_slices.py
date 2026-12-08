@@ -236,7 +236,7 @@ class ReproduceCommand(unittest.TestCase):
                                     subreddits=["salesforceadmin"])
         return result, clock, archive.calls
 
-    def test_archive_that_always_refuses_fails_in_under_30_seconds_with_cause_and_advice(self):
+    def test_archive_that_always_refuses_fails_within_the_budget_with_cause_and_advice(self):
         result, clock, calls = self.run_search(lambda p, n: True)
         self.assertLess(clock.now, WORST_SECONDS, f"took {clock.now}s of archive time")
         err = result["meta"]["per_source"]["reddit"]["error"]
@@ -247,7 +247,7 @@ class ReproduceCommand(unittest.TestCase):
         self.assertIn("reddit (failed:", header)
         self.assertIn("--since", header)
 
-    def test_worst_case_with_slow_requests_stays_under_30_seconds(self):
+    def test_worst_case_with_slow_requests_stays_within_the_budget(self):
         # every slice answers but each request takes 7 seconds; the budget still bounds the time
         result, clock, _ = self.run_search(whole_window, request_seconds=7.0)
         self.assertLess(clock.now, WORST_SECONDS, f"took {clock.now}s of archive time")

@@ -192,11 +192,11 @@ class DoneWhen2_ReproduceReturnsRowsOrFailsFastWithNote(unittest.TestCase):
             self.assertRegex(note, r"\d{4}-\d\d-\d\d", note)  # the date reached
             self.assertIn("--since", note)                    # what to try
 
-    def test_archive_refusing_every_keyword_search_fails_in_under_30_seconds(self):
+    def test_archive_refusing_every_keyword_search_fails_within_the_budget(self):
         rc, out, clock, arch = run_cli(REPRO, always, refuse_seconds=1.0)
         self.assertLess(clock.now, WORST_SECONDS, f"took {clock.now}s on the fake clock; calls={len(arch.calls)}")
 
-    def test_refusals_that_take_seven_seconds_still_fail_in_under_30_seconds(self):
+    def test_refusals_that_take_seven_seconds_still_fail_within_the_budget(self):
         # The comment says a running query takes up to ~7 s; charge every refusal that much.
         rc, out, clock, arch = run_cli(REPRO, always, refuse_seconds=7.0, answer_seconds=7.0)
         self.assertLess(clock.now, WORST_SECONDS, f"took {clock.now}s on the fake clock; calls={len(arch.calls)}")
