@@ -308,8 +308,12 @@ def search_scope(cfg: dict, since_text: str, repos: list[str] | None, title_only
     # no_fallback (issue #80): Stack Exchange and Reddit no longer fall back to the config default site and
     # subreddits; the field retires answers cached when they did (every source refetches once, on purpose:
     # simpler than a per-source scope).
+    # gr_desc_max (issue #85): GitHub repositories drop keyword-stuffed descriptions over this many characters.
+    # A cached answer keeps no description length (the body is cut), so the limit is part of the scope: answers
+    # cached before the rule, or under another limit, are fetched again (every source once, as above).
+    gr_desc_max = collect_gh_repos.max_description_chars(cfg)
     return (f"since={since_text}|repos={','.join(repos)}|title_only={title_only}|site={site}|subreddits={subs}"
-            f"|apps={app_ids}|hn_retry={hn_retry}|se_match=terms|no_fallback")
+            f"|apps={app_ids}|hn_retry={hn_retry}|se_match=terms|no_fallback|gr_desc_max={gr_desc_max}")
 
 
 # Exceptions a source may raise for a reason of its own (an API refusal, a bad option, a missing file).
