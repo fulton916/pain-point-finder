@@ -149,12 +149,12 @@ class TestDoneWhenMissingOrNullKept(unittest.TestCase):
 
 
 class TestDoneWhenDocsDescribeRule(unittest.TestCase):
-    """Done when: CLAUDE.md (the gr Sources row) and README describe the rule."""
+    """Done when: docs/sources.md (the gr row; in CLAUDE.md before issue #89) and README describe the rule."""
 
-    def test_claude_md_gr_row(self):
-        text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    def test_sources_md_gr_row(self):
+        text = (ROOT / "docs" / "sources.md").read_text(encoding="utf-8")
         row = next((l for l in text.splitlines() if l.startswith("| `gr` |")), "")
-        self.assertTrue(row, "no gr row in CLAUDE.md")
+        self.assertTrue(row, "no gr row in docs/sources.md")
         self.assertIn("max_description_chars", row)
         self.assertIn("1000", row)
         self.assertRegex(row, r"0 = off|`0`")

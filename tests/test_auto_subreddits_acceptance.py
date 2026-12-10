@@ -316,7 +316,9 @@ class DoneWhen5_SkillSaysAnyTopicAndHowToOverride(unittest.TestCase):
                         f"the --subreddits row does not say it overrides the automatic pick: {flag_rows[0]}")
 
     def test_skill_explains_the_subreddits_are_picked_from_the_question_and_named_in_the_header(self):
-        low = self.skill.lower()
+        # The topic map and the pick order moved to references/flags.md in issue #89.
+        self.assertIn("header", self.skill.lower())
+        low = (ROOT / "docs" / "skill" / "references" / "flags.md").read_text(encoding="utf-8").lower()
         self.assertIn("topics", low)   # the reddit.topics map
         self.assertIn("name search", low)
         self.assertIn("header", low)

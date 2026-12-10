@@ -212,18 +212,20 @@ class DoneWhen5_ReadmeSweepLegacyLine(unittest.TestCase):
 
 class DoneWhen6_DocsDescribeTheChanges(unittest.TestCase):
     def setUp(self):
-        self.claude = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        # Issue #89 moved these two parts out of CLAUDE.md.
+        self.sources = (ROOT / "docs" / "sources.md").read_text(encoding="utf-8")
+        self.scoring = (ROOT / "docs" / "scoring.md").read_text(encoding="utf-8")
         self.readme = (ROOT / "README.md").read_text(encoding="utf-8")
         self.skill = (ROOT / "docs" / "skill" / "SKILL.md").read_text(encoding="utf-8")
 
     def source_row(self, short):
-        return next(ln for ln in self.claude.splitlines() if ln.startswith(f"| `{short}` |"))
+        return next(ln for ln in self.sources.splitlines() if ln.startswith(f"| `{short}` |"))
 
-    def test_claude_md_sources_rows_and_scoring(self):
+    def test_sources_md_rows_and_scoring_md(self):
         self.assertIn("discussion", self.source_row("yt"))
         self.assertIn("discussion", self.source_row("bs"))
         self.assertIn("match_words", self.source_row("ie"))
-        scoring = self.claude.split("## Scoring", 1)[1].split("\n## ", 1)[0]
+        scoring = self.scoring.split("## Scoring", 1)[1].split("\n## ", 1)[0]
         self.assertIn("repeated_text_sources", scoring)
         self.assertRegex(scoring, r"exception to the #44")
         self.assertIn("keep_title_patterns", scoring)

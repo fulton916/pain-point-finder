@@ -323,7 +323,8 @@ class DoneWhen5MockedSuite(DoctorAcceptanceBase):
 
 
 class DoneWhen6Docs(unittest.TestCase):
-    """README, CLAUDE.md (file layout and output lines) and docs/skill/SKILL.md mention `doctor`; the skill tells a
+    """README, CLAUDE.md (file layout), docs/scoring.md (output lines, moved there in issue #89) and
+    docs/skill/SKILL.md mention `doctor`; the skill tells a
     Claude caller to run it when a source errors."""
 
     @staticmethod
@@ -338,10 +339,10 @@ class DoneWhen6Docs(unittest.TestCase):
         layout = text.split("## File layout", 1)[1].split("\n## ", 1)[0]
         self.assertIn("doctor", layout)
 
-    def test_claude_md_output_lines_mention_doctor(self):
-        text = self.read("CLAUDE.md")
+    def test_scoring_md_output_lines_mention_doctor(self):
+        text = self.read("docs/scoring.md")
         output = [l for l in text.splitlines() if l.strip().startswith("5. **Output.**")]
-        self.assertTrue(output, "no Output step in CLAUDE.md")
+        self.assertTrue(output, "no Output step in docs/scoring.md")
         self.assertIn("ppf.py doctor", output[0])
         self.assertRegex(output[0], r"OK.*FAIL.*SKIP")
 

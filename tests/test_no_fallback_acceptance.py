@@ -345,8 +345,9 @@ class DoneWhen3_TrendLeavesOutSkippedAndFailed(unittest.TestCase):
 
 
 class DoneWhen4_Docs(unittest.TestCase):
-    """Done when: CLAUDE.md (Sources rows for se and rd, Output), README and docs/skill/SKILL.md describe the
-    change. (The byte-identical copy at ~/.claude/skills is outside the repo and not checked here.)"""
+    """Done when: docs/sources.md (rows for se and rd), docs/scoring.md (Output), README and the skill describe the
+    change. (Issue #89 moved these parts out of CLAUDE.md and SKILL.md.)
+    (The byte-identical copy at ~/.claude/skills is outside the repo and not checked here.)"""
 
     def read(self, rel):
         return (ROOT / rel).read_text(encoding="utf-8")
@@ -354,8 +355,8 @@ class DoneWhen4_Docs(unittest.TestCase):
     def row(self, text, short):
         return next(ln for ln in text.splitlines() if ln.startswith(f"| `{short}` |"))
 
-    def test_claude_md_se_and_rd_rows(self):
-        text = self.read("CLAUDE.md")
+    def test_sources_md_se_and_rd_rows(self):
+        text = self.read("docs/sources.md")
         se, rd = self.row(text, "se"), self.row(text, "rd")
         self.assertNotIn("else `salesforce`", se)
         self.assertIn("stackexchange skipped", se)
@@ -364,8 +365,8 @@ class DoneWhen4_Docs(unittest.TestCase):
         self.assertIn("--subreddits", rd)
         self.assertNotRegex(rd, r"else `reddit\.subreddits`")
 
-    def test_claude_md_output_says_trend_leaves_out_skipped_and_failed(self):
-        text = self.read("CLAUDE.md")
+    def test_scoring_md_output_says_trend_leaves_out_skipped_and_failed(self):
+        text = self.read("docs/scoring.md")
         output = text[text.index("5. **Output.**"):]
         self.assertRegex(output, r"skipped or failed source has none")
         self.assertIn("zero line", output)
@@ -378,13 +379,13 @@ class DoneWhen4_Docs(unittest.TestCase):
         self.assertRegex(text, r"\"skipped\": true")
 
     def test_skill_describes_both_skips_and_trend(self):
-        text = self.read("docs/skill/SKILL.md")
+        text = self.read("docs/skill/references/flags.md")
         self.assertIn("stackexchange skipped: no word in stackexchange.sites matched the question", text)
         self.assertIn("reddit skipped: no topic in config.yaml matched", text)
-        self.assertIn("a skipped or failed source has none", text)
+        self.assertIn("a skipped or failed source has none", self.read("docs/skill/references/output.md"))
 
     def test_skill_no_longer_describes_the_old_fallback(self):
-        text = self.read("docs/skill/SKILL.md")
+        text = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "docs" / "skill").rglob("*.md")))
         self.assertNotIn("fell back to salesforce.stackexchange.com", text)
         self.assertNotIn("fell back to the Salesforce list", text)
         self.assertNotIn("(config default: no word in stackexchange.sites matched)", text)

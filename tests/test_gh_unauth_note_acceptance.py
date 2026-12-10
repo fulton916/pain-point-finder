@@ -108,6 +108,7 @@ class DoneWhen3GhGrWithoutTokenSentenceOncePerSource(unittest.TestCase):
 
 
 SKILL = ROOT / "docs" / "skill" / "SKILL.md"
+TROUBLESHOOTING = ROOT / "docs" / "skill" / "references" / "troubleshooting.md"  # moved out of SKILL.md in issue #89
 INSTALLED = Path.home() / ".claude" / "skills" / "pain-point-finder" / "SKILL.md"
 
 
@@ -116,7 +117,7 @@ class DoneWhen4SkillTroubleshootingAndInstalledCopy(unittest.TestCase):
     byte-identical to docs/skill/SKILL.md."""
 
     def test_troubleshooting_line_for_github_mentions_sentence(self):
-        lines = [ln for ln in SKILL.read_text(encoding="utf-8").splitlines() if ln.startswith("- `github (")]
+        lines = [ln for ln in TROUBLESHOOTING.read_text(encoding="utf-8").splitlines() if ln.startswith("- `github (")]
         self.assertTrue(lines, "no troubleshooting line for github")
         self.assertTrue(any(GR_WORDING in ln for ln in lines), lines)
 

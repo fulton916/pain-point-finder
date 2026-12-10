@@ -33,7 +33,8 @@ from store import Store  # noqa: E402
 CFG = common.load_config()
 SE_ENDPOINT = CFG["stackexchange"]["endpoint"]
 RD_POSTS = CFG["reddit"]["endpoint"]
-DOC_FILES = ["CLAUDE.md", "README.md", "docs/skill/SKILL.md", "config.yaml"]
+DOC_FILES = ["CLAUDE.md", "README.md", "docs/sources.md", "docs/scoring.md", "docs/skill/SKILL.md", "config.yaml",
+             *sorted(p.relative_to(common.ROOT).as_posix() for p in (common.ROOT / "docs/skill/references").glob("*.md"))]
 SE_NOTE_START = "stackexchange skipped: no word in stackexchange.sites matched the question"
 
 
@@ -121,12 +122,13 @@ class DoneWhen2_BudgetIs45AndDocsUpdated(unittest.TestCase):
                 self.assertIsNone(pattern.search((ROOT / name).read_text(encoding="utf-8")))
 
     def test_docs_state_the_new_budget_and_worst_case(self):
-        for name in ["CLAUDE.md", "README.md", "docs/skill/SKILL.md", "config.yaml"]:
+        for name in ["docs/sources.md", "README.md", "docs/skill/SKILL.md", "docs/skill/references/sources.md",
+                     "config.yaml"]:
             text = (ROOT / name).read_text(encoding="utf-8")
             with self.subTest(file=name):
                 self.assertIn("52 seconds", text, "new worst case per subreddit (about 52 seconds) not stated")
                 self.assertIn("2 minutes 50 seconds", text, "worst case for 3 subreddits not stated")
-        for name in ["CLAUDE.md", "README.md", "docs/skill/SKILL.md"]:
+        for name in ["docs/sources.md", "README.md", "docs/skill/SKILL.md", "docs/skill/references/sources.md"]:
             with self.subTest(file=name):
                 self.assertRegex((ROOT / name).read_text(encoding="utf-8"), r"45 seconds|\(45")
 

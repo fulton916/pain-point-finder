@@ -261,14 +261,15 @@ class DoneWhen3_SourcesRdBsRunsBothAndPerSourceCountsShowInHeader(unittest.TestC
 
 
 class DoneWhen4_ClaudeMdSourcesTableHasBsRowWithRateLimitAndDate(unittest.TestCase):
-    """The CLAUDE.md Sources table has a `bs` row with the rate limit and the date it was checked."""
+    """The Sources table (docs/sources.md since issue #89, before that CLAUDE.md) has a `bs` row with the
+    rate limit and the date it was checked."""
 
     DATE = re.compile(r"\b20\d\d-\d\d-\d\d\b")
 
     def bs_row(self) -> str:
-        text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        text = (ROOT / "docs" / "sources.md").read_text(encoding="utf-8")
         rows = [line for line in text.splitlines() if re.match(r"^\|\s*`bs`\s*\|", line)]
-        self.assertEqual(len(rows), 1, f"expected exactly one `bs` table row in CLAUDE.md, found {len(rows)}")
+        self.assertEqual(len(rows), 1, f"expected exactly one `bs` table row in docs/sources.md, found {len(rows)}")
         return rows[0]
 
     def test_sources_table_has_a_bs_row_naming_bluesky(self):
@@ -282,9 +283,9 @@ class DoneWhen4_ClaudeMdSourcesTableHasBsRowWithRateLimitAndDate(unittest.TestCa
         self.assertRegex(row, self.DATE)
 
     def test_rate_limit_paragraph_mentions_bluesky_with_a_date(self):
-        text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        text = (ROOT / "docs" / "sources.md").read_text(encoding="utf-8")
         para = next((p for p in text.split("\n\n") if p.startswith("Rate limits as checked")), "")
-        self.assertTrue(para, "no 'Rate limits as checked' paragraph in CLAUDE.md")
+        self.assertTrue(para, "no 'Rate limits as checked' paragraph in docs/sources.md")
         self.assertIn("bluesky", para.lower())
         bluesky_part = para[para.lower().index("bluesky"):]
         self.assertRegex(bluesky_part, self.DATE)

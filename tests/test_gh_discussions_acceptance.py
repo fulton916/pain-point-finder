@@ -540,7 +540,7 @@ class WorkStepChecks(unittest.TestCase):
         waits = [c for c in run.sleep.call_args_list if c.args and float(c.args[0]) >= 1.0]
         self.assertEqual(len(waits), 2, run.sleep.call_args_list)
 
-    def test_readme_and_skill_describe_gd_and_claude_md_records_the_rate_limit(self):
+    def test_readme_and_skill_describe_gd_and_sources_md_records_the_rate_limit(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
         gd_rows = [l for l in readme.splitlines() if l.startswith("| `gd` |")]
         self.assertEqual(len(gd_rows), 1, "expected one `gd` row in the README source table")
@@ -551,10 +551,11 @@ class WorkStepChecks(unittest.TestCase):
         flag_rows = [l for l in skill.splitlines() if l.startswith("| `--sources")]
         self.assertEqual(len(flag_rows), 1)
         self.assertIn("`gd`", flag_rows[0])
-        self.assertIn("GITHUB_TOKEN is empty", skill)
-        self.assertIn("5/20 upvotes", skill)
-        brief = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-        self.assertTrue(any(l.startswith("| `gd` |") for l in brief.splitlines()), "no `gd` row in the CLAUDE.md Sources table")
+        references = ROOT / "docs" / "skill" / "references"  # detail moved out of SKILL.md in issue #89
+        self.assertIn("GITHUB_TOKEN is empty", (references / "sources.md").read_text(encoding="utf-8"))
+        self.assertIn("5/20 upvotes", (references / "output.md").read_text(encoding="utf-8"))
+        brief = (ROOT / "docs" / "sources.md").read_text(encoding="utf-8")
+        self.assertTrue(any(l.startswith("| `gd` |") for l in brief.splitlines()), "no `gd` row in the docs/sources.md table")
         self.assertIn("5,000 points per hour", brief)
         self.assertIn("2026-11-27", brief)
 

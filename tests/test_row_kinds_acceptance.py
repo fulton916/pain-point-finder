@@ -263,7 +263,7 @@ class DoneWhen4_BigOldRepoBeatsSmallFreshRepo(SearchHarness):
 
 
 class DoneWhen5_SweepUnchangedAndDocs(unittest.TestCase):
-    """Sweep output unchanged; CLAUDE.md, README and SKILL.md describe kinds and blocks; installed skill
+    """Sweep output unchanged; docs/scoring.md, README and SKILL.md describe kinds and blocks; installed skill
     copy identical; full suite and CI green."""
 
     def sweep_records(self):
@@ -301,8 +301,9 @@ class DoneWhen5_SweepUnchangedAndDocs(unittest.TestCase):
         self.assertRegex(text, r"(?i)block", f"{path.name} does not describe blocks")
         self.assertRegex(text, r"\bstale\b", f"{path.name} does not mention status stale")
 
-    def test_claude_md_describes_kinds_and_blocks(self):
-        self._assert_describes_kinds(ROOT / "CLAUDE.md")
+    def test_scoring_md_describes_kinds_and_blocks(self):
+        self._assert_describes_kinds(ROOT / "docs" / "scoring.md")  # in CLAUDE.md before issue #89
+        self.assertIn("KIND", (ROOT / "docs" / "scoring.md").read_text(encoding="utf-8"))
         self.assertIn("KIND", (ROOT / "CLAUDE.md").read_text(encoding="utf-8"))
 
     def test_readme_describes_kinds_and_blocks(self):

@@ -206,31 +206,35 @@ class SkillTellsClaudeWhichSitesTheMapCoversAndHowToPassSite(unittest.TestCase):
 
     def setUp(self):
         self.skill = SKILL.read_text(encoding="utf-8")
+        # The site map and the long flag lines moved here in issue #89; SKILL.md points at it.
+        self.flags = (SKILL.parent / "references" / "flags.md").read_text(encoding="utf-8")
+        self.assertIn("`references/flags.md`", self.skill)
         self.sites = load_config()["stackexchange"]["sites"]
 
     def test_skill_names_every_site_the_map_covers(self):
         for site in sorted(set(self.sites.values())):
             with self.subTest(site=site):
-                self.assertRegex(self.skill, rf"\b{re.escape(site)}\b", f"site {site!r} is in config.yaml but not in SKILL.md")
+                self.assertRegex(self.flags, rf"\b{re.escape(site)}\b", f"site {site!r} is in config.yaml but not in flags.md")
 
     def test_skill_lists_every_topic_word_in_the_map(self):
         for key in self.sites:
             with self.subTest(key=key):
-                self.assertIn(f"`{key}`", self.skill, f"map key {key!r} is in config.yaml but not in SKILL.md")
+                self.assertIn(f"`{key}`", self.flags, f"map key {key!r} is in config.yaml but not in flags.md")
 
     def test_skill_explains_passing_site_for_a_site_the_map_does_not_cover(self):
         self.assertIn("--site", self.skill)
         # An example of the flag with a site name, and where to find the names for the other sites.
-        self.assertRegex(self.skill, r"--site \w+")
-        self.assertTrue("api.stackexchange.com/2.3/sites" in self.skill or "api_site_parameter" in self.skill,
+        self.assertRegex(self.flags, r"--site \w+")
+        self.assertTrue("api.stackexchange.com/2.3/sites" in self.flags or "api_site_parameter" in self.flags,
                         "the skill should say where the list of site names comes from")
 
     def test_skill_says_what_happens_when_no_word_matches(self):
-        self.assertIn("salesforce.stackexchange.com", self.skill)
+        self.assertIn("salesforce.stackexchange.com", self.flags)
+        self.assertIn("stackexchange skipped: no word in stackexchange.sites matched the question", self.flags)
 
     def test_skill_says_the_header_names_the_site_searched(self):
         self.assertIn("header", self.skill)
-        self.assertIn("cooking.stackexchange.com", self.skill)
+        self.assertIn("cooking.stackexchange.com", self.flags)
 
     @unittest.skipUnless(INSTALLED_SKILL.exists(), "no installed skill copy on this machine (for example a CI runner)")
     def test_installed_skill_copy_is_identical(self):
