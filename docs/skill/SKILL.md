@@ -10,12 +10,12 @@ description: Research evidence with numbers from real user discussion (Hacker Ne
 
 A local command line tool at `D:\Projects\Pain_Point_Finder`. One question in, a ranked list of real posts out, each with its vote count, comment count, date, status and link. Nothing is scraped: it reads free public APIs, the Arctic Shift archive of Reddit, and a hand-made IdeaExchange CSV.
 
-This file is enough for a normal search. The files in `references/`, beside this one, hold the detail:
+This file is enough to run a search and read the result. The files in `references/`, beside this one, hold the detail:
 
 | Read | When |
 |---|---|
 | `references/flags.md` | a flag's short line below is not enough, the header shows the wrong site, subreddits or apps, or a search found nothing |
-| `references/sources.md` | before you quote a source's rows for the first time, or before a run of several searches (limits, caveats, keys) |
+| `references/sources.md` | you are unsure what a source's rows or scores prove, or before a run of several searches (caveats, limits, keys) |
 | `references/output.md` | you need an exact field, header sentence, label threshold or JSON key |
 | `references/troubleshooting.md` | a source failed or was skipped, or the command stopped with an error |
 
@@ -92,7 +92,7 @@ Full lines, with the site and subreddit topic maps, are in `references/flags.md`
 |---|---|---|
 | `--intent supply,howto` | The kind of question (table above). Several ask the union of their sources. | none |
 | `--sources hn,gh,se,rd,bs,yt,as,gd,gr,ie` | Which sources to ask: `hn` Hacker News, `gh` GitHub issues, `se` Stack Exchange, `rd` Reddit (archive), `bs` Bluesky, `yt` YouTube comments, `as` App Store reviews, `gd` GitHub Discussions, `gr` GitHub repositories, `ie` IdeaExchange. Replaces the intent's sources. | the intent's, else `hn,gh,se` |
-| `--since 24m` | How far back: `24m`, `30d`, `8w`, `2y` or `YYYY-MM-DD`. Activity date for `gh` and `gd`, last push for `gr`, posting date for the rest (for `yt`, the video's); not applied to `ie`. | `24m` |
+| `--since 24m` | How far back: `24m`, `30d`, `8w`, `2y` or `YYYY-MM-DD`. Activity date for `gh` and `gd`, last push for `gr`, posting date for the rest (for `yt`, the video's; for `as`, the review's last edit); not applied to `ie`. | `24m` |
 | `--format compact` | `compact`, `md` or `json`. | `md` |
 | `--trend` | One header line per source counting its records per half-year. | off |
 | `--limit 10` | Rows to print in each kind's block. | `30` |
@@ -127,7 +127,7 @@ Moderate | github_repos | 67000 stars | 2025-09-20 | - | Nutlope/hallmark | http
 
 - Report each block as what it is. Do not add the blocks up into one measure of a problem.
 - Inside a block the order is label first (all Strong rows, then Moderate, then Anecdotal), then score, recency, comments and status.
-- **Strong**: found in 2+ sources, or at or above its source's `strong` threshold with activity in the last 24 months. **Moderate**: at or above the `moderate` threshold. **Anecdotal**: the rest. Hacker News, Reddit, Bluesky, YouTube, App Store and repository rows alone never go above Moderate.
+- **Strong**: found in 2+ sources, or at or above its source's `strong` threshold with activity in the last 24 months. **Moderate**: at or above the `moderate` threshold. **Anecdotal**: the rest. Reddit and Hacker News rows can also reach Moderate on comment count alone, and an IdeaExchange idea that is still open can be Strong on votes alone, whatever its age. Hacker News, Reddit, Bluesky, YouTube, App Store and repository rows alone never go above Moderate.
 - YouTube comments and Bluesky posts are often praise, jokes, news or promotion. Quote one as a complaint only when its text says so. A row marked `repeated (N)` is one text posted N times: one voice, not N people.
 - `stale` on a repository means no push for 24+ months; `archived` means its owners stopped work on it.
 

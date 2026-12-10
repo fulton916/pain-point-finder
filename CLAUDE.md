@@ -26,7 +26,7 @@ The topic, keywords, repos, thresholds and weights live in `config.yaml` so they
 
 ## Sources
 
-**Read `docs/sources.md` before you change a collector, `doctor.py`, a source setting in `config.yaml` or a rate limit, and before you propose a new source.** It has each source's endpoint, matching rules, limits, terms and the dates they were checked, plus the routes already rejected (Gemini grounding, Google Custom Search, reading reddit.com).
+**Read `docs/sources.md` before you change a collector, `doctor.py`, `store.py`, the request code in `common.py`, a source setting in `config.yaml` or a rate limit, and before you propose a new source.** It has each source's endpoint, matching rules, limits, terms and the dates they were checked, plus the routes already rejected (Gemini grounding, Google Custom Search, reading reddit.com).
 
 Use only free, official APIs. Never scrape. All ten sources are live:
 
@@ -103,7 +103,7 @@ Note: 1 vote = 10 points on IdeaExchange. Use `votes` as the score. `status` is 
 **Read `docs/scoring.md` before you change `merge_and_score.py`, the `scoring` or `search.intents` tables in `config.yaml`, a module's `KIND`, or anything `ppf.py` prints.** It has every rule, threshold and cap, with the reason and issue behind each.
 
 1. **Check and drop.** A malformed or misspelled scoring table stops the run. Noise titles are dropped and logged.
-2. **Dedupe.** Same URL, or the same title in two different sources. Two records from one source with different URLs both stay; only repeated YouTube and Bluesky text folds into one row. Every merge is logged.
+2. **Dedupe.** Same URL, or the same title in two different sources (never a title one source has twice). Two records from one source with different URLs both stay; only repeated YouTube and Bluesky text folds into one row. Every merge is logged.
 3. **Normalize.** Scores become a percentile inside their own source. Votes from different sites are never compared.
 4. **Weight.** Recency, comments, 2+ sources, and status (solved or abandoned rows sink).
 5. **Label.** Strong, Moderate or Anecdotal. Search mode uses raw thresholds (`scoring.source_thresholds`, `scoring.comment_thresholds`); sweep mode uses percentiles. `scoring.label_caps` holds some sources at Moderate.

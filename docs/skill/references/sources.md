@@ -3,7 +3,7 @@
 
 # Sources: what each one is, its limits and its caveats
 
-Read the paragraph for a source before you quote its rows for the first time, and the limits before a run of several searches.
+Read the paragraph for a source when you are unsure what its rows or scores prove, and the limits before a run of several searches.
 
 ## What the tool reads
 
@@ -13,7 +13,7 @@ It works for any topic, not only software: running shoes, VA disability claims, 
 
 ## Setup and keys
 
-If the project lives somewhere else, use that folder for both paths. From a Bash shell, put both paths in double quotes or use forward slashes, or the backslashes are eaten. The folder must hold a `.env` with `GITHUB_TOKEN=` filled in for the GitHub sources (`gh` issues, `gd` Discussions and `gr` repositories; without it `gh` and `gr` run unauthenticated at 10 searches a minute instead of 30, so a long question can hit the limit, and the `gh` and `gr` header slots each say `GITHUB_TOKEN is empty: running unauthenticated (10 searches/minute)`; `gd` is skipped with a header note), `STACKEXCHANGE_KEY=` for Stack Exchange (it works without the key at 300 requests a day instead of 10,000) and `YOUTUBE_API_KEY=` for YouTube (without it the `yt` source is skipped and the header says so); Hacker News, Reddit and Bluesky need no key. Tell the user you are running the tool before you do.
+If the project lives somewhere else, use that folder for both paths in the command (the Python and `ppf.py`). From a Bash shell, put both paths in double quotes or use forward slashes, or the backslashes are eaten. The folder must hold a `.env` with `GITHUB_TOKEN=` filled in for the GitHub sources (`gh` issues, `gd` Discussions and `gr` repositories; without it `gh` and `gr` run unauthenticated at 10 searches a minute instead of 30, so a long question can hit the limit, and the `gh` and `gr` header slots each say `GITHUB_TOKEN is empty: running unauthenticated (10 searches/minute)`; `gd` is skipped with a header note), `STACKEXCHANGE_KEY=` for Stack Exchange (it works without the key at 300 requests a day instead of 10,000) and `YOUTUBE_API_KEY=` for YouTube (without it the `yt` source is skipped and the header says so); Hacker News, Reddit and Bluesky need no key. Tell the user you are running the tool before you do.
 
 ## Rate limits and timeouts
 

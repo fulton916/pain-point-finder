@@ -3,7 +3,7 @@
 
 # Sources: full reference
 
-Read this before you change a collector, `doctor.py`, a source setting in `config.yaml`, or a rate limit, and before you propose a new source or a new way to reach one. CLAUDE.md has the short version. When a source, a limit or its terms change, update this file in the same pull request.
+Read this before you change a collector, `doctor.py`, `store.py` (what is cached and for how long), the request code in `common.py`, a source setting in `config.yaml`, or a rate limit, and before you propose a new source or a new way to reach one. CLAUDE.md has the short version. When a source, a limit or its terms change, update this file in the same pull request.
 
 ## Sources
 
