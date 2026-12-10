@@ -261,7 +261,8 @@ class DoneWhen3_SourcesRdBsRunsBothAndPerSourceCountsShowInHeader(unittest.TestC
 
 
 class DoneWhen4_ClaudeMdSourcesTableHasBsRowWithRateLimitAndDate(unittest.TestCase):
-    """The Sources table (docs/sources.md since issue #89, before that CLAUDE.md) has a `bs` row with the rate limit and the date it was checked."""
+    """The Sources table (docs/sources.md since issue #89, before that CLAUDE.md) has a `bs` row with the
+    rate limit and the date it was checked."""
 
     DATE = re.compile(r"\b20\d\d-\d\d-\d\d\b")
 

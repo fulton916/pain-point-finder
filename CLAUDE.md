@@ -102,12 +102,12 @@ Note: 1 vote = 10 points on IdeaExchange. Use `votes` as the score. `status` is 
 
 **Read `docs/scoring.md` before you change `merge_and_score.py`, the `scoring` or `search.intents` tables in `config.yaml`, a module's `KIND`, or anything `ppf.py` prints.** It has every rule, threshold and cap, with the reason and issue behind each.
 
-1. **Check and drop.** A malformed or misspelled scoring table stops the run. Noise titles are dropped and logged.
-2. **Dedupe.** Same URL, or the same title in two different sources (never a title one source has twice). Two records from one source with different URLs both stay; only repeated YouTube and Bluesky text folds into one row. Every merge is logged.
-3. **Normalize.** Scores become a percentile inside their own source. Votes from different sites are never compared.
-4. **Weight.** Recency, comments, 2+ sources, and status (solved or abandoned rows sink).
-5. **Label.** Strong, Moderate or Anecdotal. Search mode uses raw thresholds (`scoring.source_thresholds`, `scoring.comment_thresholds`); sweep mode uses percentiles. `scoring.label_caps` holds some sources at Moderate.
-6. **Order and print.** Search mode prints one block per kind (complaint, question, adoption, discussion). Inside a block rows go label first (Strong, Moderate, Anecdotal), then by final score.
+0. **Check and drop.** A malformed or misspelled scoring table stops the run. Noise titles are dropped and logged.
+1. **Dedupe.** Same URL, or the same title in two different sources (never a title one source has twice). Two records from one source with different URLs both stay; only repeated YouTube and Bluesky text folds into one row. Every merge is logged.
+2. **Normalize.** Scores become a percentile inside their own source. Votes from different sites are never compared.
+3. **Weight.** Recency, comments, 2+ sources, and status (solved or abandoned rows sink).
+4. **Label.** Strong, Moderate or Anecdotal. Search mode uses raw thresholds (`scoring.source_thresholds`, `scoring.comment_thresholds`); sweep mode uses percentiles. `scoring.label_caps` holds some sources at Moderate.
+5. **Order and print.** Search mode prints one block per kind (complaint, question, adoption, discussion). Inside a block rows go label first (Strong, Moderate, Anecdotal), then by final score.
 
 `--intent` picks a preset from `search.intents` (sources, status weights, legend). Claude picks the intent through the skill's table; the code never infers it. Without `--intent` the output stays byte-identical to the golden files in `tests/test_intents.py`.
 
@@ -147,6 +147,6 @@ Long-range items. Open an issue when one is about to start.
 - Planned work lives in GitHub issues with the `enhancement` label. The backlog above is the long-range list; open an issue when an item is about to start.
 - Every change goes through a branch and a pull request. The PR body starts with `Closes #N`.
 - Collectors share `common.py` and `config.yaml`, so work on one collector at a time.
-- `docs/skill/` is the source of the skill and `~/.claude/skills/pain-point-finder/` is the installed copy. When any file in `docs/skill/` changes, copy the whole folder in the same PR's session so the two stay identical: `Copy-Item docs\skill\* "$HOME\.claude\skills\pain-point-finder\" -Recurse -Force`. If you delete or rename a file, delete the old one from the installed copy too. `tests/test_docs.py` compares the two folders.
+- `docs/skill/` is the source of the skill and `~/.claude/skills/pain-point-finder/` is the installed copy. When any file in `docs/skill/` changes, copy the whole folder in the same PR's session so the two stay identical: `Copy-Item docs\skill\* "$HOME\.claude\skills\pain-point-finder\" -Recurse -Force`. If you delete or rename a file, delete the old one from the installed copy too. `tests/test_short_docs_acceptance.py` compares the two folders.
 - Put new detail in `docs/sources.md`, `docs/scoring.md` or `docs/skill/references/`, not in this file or `SKILL.md`. This file loads in every chat; keep it under 2,000 words.
 - Before opening a PR, run the `tester` agent (`.claude/agents/tester.md`) with the issue's text and its "Done when" lines, then fix what it finds. Its tests (`tests/test_<feature>_acceptance.py`) stay in the PR.

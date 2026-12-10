@@ -4,7 +4,6 @@
 
 import re
 import unittest
-from pathlib import Path
 
 import ppf
 from common import ROOT, load_config
@@ -14,7 +13,6 @@ README = ROOT / "README.md"
 SKILL_DIR = SKILL.parent
 FLAGS = SKILL_DIR / "references" / "flags.md"
 OUTPUT = SKILL_DIR / "references" / "output.md"
-INSTALLED_DIR = Path.home() / ".claude" / "skills" / "pain-point-finder"
 
 
 def search_flags() -> list[str]:
@@ -71,22 +69,6 @@ class SkillDocsTest(unittest.TestCase):
     def test_skill_points_at_every_reference_file_and_each_exists(self):
         named = set(re.findall(r"`references/([\w-]+\.md)`", SKILL.read_text(encoding="utf-8")))
         self.assertEqual(named, {p.name for p in (SKILL_DIR / "references").iterdir()})
-
-    @unittest.skipUnless(INSTALLED_DIR.exists(), "installed skill copy not present on this machine (CI has none)")
-    def test_installed_skill_folder_is_identical(self):
-        def files(folder):
-            return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file()}
-        repo, installed = files(SKILL_DIR), files(INSTALLED_DIR)
-        self.assertEqual(sorted(installed), sorted(repo), "the two skill folders hold different files")
-        for name in repo:
-            self.assertEqual(installed[name], repo[name], f"docs/skill/{name} and the installed copy differ")
-
-    def test_claude_md_stays_short_and_points_at_the_detail(self):
-        text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
-        self.assertLess(len(text.split()), 2000, "CLAUDE.md loads in every chat; move detail to docs/")
-        for name in ("docs/sources.md", "docs/scoring.md"):
-            self.assertIn(f"Read `{name}` before", text)
-            self.assertTrue((ROOT / name).is_file(), name)
 
     def test_readme_puts_search_before_sweep(self):
         readme = README.read_text(encoding="utf-8")

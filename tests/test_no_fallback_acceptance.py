@@ -346,7 +346,8 @@ class DoneWhen3_TrendLeavesOutSkippedAndFailed(unittest.TestCase):
 
 class DoneWhen4_Docs(unittest.TestCase):
     """Done when: docs/sources.md (rows for se and rd), docs/scoring.md (Output), README and the skill describe the
-    change. (Issue #89 moved these parts out of CLAUDE.md and SKILL.md.) (The byte-identical copy at ~/.claude/skills is outside the repo and not checked here.)"""
+    change. (Issue #89 moved these parts out of CLAUDE.md and SKILL.md.)
+    (The byte-identical copy at ~/.claude/skills is outside the repo and not checked here.)"""
 
     def read(self, rel):
         return (ROOT / rel).read_text(encoding="utf-8")

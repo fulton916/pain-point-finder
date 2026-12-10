@@ -230,6 +230,7 @@ class SkillTellsClaudeWhichSitesTheMapCoversAndHowToPassSite(unittest.TestCase):
 
     def test_skill_says_what_happens_when_no_word_matches(self):
         self.assertIn("salesforce.stackexchange.com", self.flags)
+        self.assertIn("stackexchange skipped: no word in stackexchange.sites matched the question", self.flags)
 
     def test_skill_says_the_header_names_the_site_searched(self):
         self.assertIn("header", self.skill)

@@ -323,7 +323,8 @@ class DoneWhen5MockedSuite(DoctorAcceptanceBase):
 
 
 class DoneWhen6Docs(unittest.TestCase):
-    """README, CLAUDE.md (file layout), docs/scoring.md (output lines, moved there in issue #89) and docs/skill/SKILL.md mention `doctor`; the skill tells a
+    """README, CLAUDE.md (file layout), docs/scoring.md (output lines, moved there in issue #89) and
+    docs/skill/SKILL.md mention `doctor`; the skill tells a
     Claude caller to run it when a source errors."""
 
     @staticmethod
