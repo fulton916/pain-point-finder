@@ -12,7 +12,7 @@ status is OK, FAIL (the key or the endpoint does not work: a search would fail t
 source needs is missing, so a search skips it with the same sentence printed here). A key value is never
 printed: every line goes through common.redact. Nothing is written to the evidence store or the cache.
 
-What each check costs, against the limits in CLAUDE.md:
+What each check costs, against the limits in docs/sources.md:
   hn  one Algolia search, one hit             (10,000 requests/hour)
   gh  GET /rate_limit                          (free: GitHub does not count it)
   gd  GET /rate_limit, the graphql budget      (free; GitHub Discussions needs the token)

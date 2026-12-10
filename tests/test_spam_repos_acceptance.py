@@ -2,7 +2,7 @@
 # or distribute this software without written permission.
 
 """Acceptance tests for issue #76 (drop two keyword-stuffed GitHub repos, Reddit delay 6 s), one class per
-"Done when" line. Reads the real config.yaml and CLAUDE.md. No network, no .env."""
+"Done when" line. Reads the real config.yaml and docs/sources.md. No network, no .env."""
 
 import re
 import sys
@@ -82,16 +82,16 @@ class TestDoneWhenGrRowsDroppedWithRealConfig(unittest.TestCase):
 
 
 class TestDoneWhenRedditDelaySix(unittest.TestCase):
-    """Done when: reddit.delay_seconds is 6 in config.yaml, and the CLAUDE.md line that says the tool waits
+    """Done when: reddit.delay_seconds is 6 in config.yaml, and the docs/sources.md line that says the tool waits
     N seconds between subreddits now says 6 (not 5)."""
 
     def test_config_delay_is_six(self):
         self.assertEqual(float(load_cfg()["reddit"]["delay_seconds"]), 6.0)
 
-    def test_claude_md_says_six_seconds_between_subreddits(self):
-        text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    def test_sources_md_says_six_seconds_between_subreddits(self):
+        text = (ROOT / "docs" / "sources.md").read_text(encoding="utf-8")
         found = re.findall(r"waits (\d+) seconds between subreddits", text)
-        self.assertTrue(found, "CLAUDE.md has no 'waits N seconds between subreddits' line")
+        self.assertTrue(found, "docs/sources.md has no 'waits N seconds between subreddits' line")
         self.assertEqual(set(found), {"6"})
 
 

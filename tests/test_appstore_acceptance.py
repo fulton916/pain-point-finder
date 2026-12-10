@@ -399,7 +399,8 @@ class ReadmeAndSkillDescribeAsAndTheInstalledSkillIsIdentical(unittest.TestCase)
         self.assertTrue(consumer, "the skill should say to add `as` for consumer-product or app questions")
         self.assertIn("Moderate", text)
         thresholds = load_config()["scoring"]["source_thresholds"]["appstore"]
-        self.assertIn(f"{thresholds['moderate']}/{thresholds['strong']}", text)
+        output = (self.SKILL.parent / "references" / "output.md").read_text(encoding="utf-8")  # moved in issue #89
+        self.assertIn(f"{thresholds['moderate']}/{thresholds['strong']}", output)
 
     @unittest.skipUnless(INSTALLED.exists(), "installed skill copy not present on this machine (CI has none)")
     def test_the_installed_skill_copy_is_byte_identical(self):

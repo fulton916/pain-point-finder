@@ -302,7 +302,7 @@ class DoneWhen5_DocsAndEndToEnd(unittest.TestCase):
         self.check_doc(ROOT / "README.md")
 
     def test_skill_names_source_archive_stale_scores_no_key_and_repo(self):
-        self.check_doc(ROOT / "docs" / "skill" / "SKILL.md")
+        self.check_doc(ROOT / "docs" / "skill" / "references" / "sources.md")
 
     def test_ppf_search_sources_reddit_works_end_to_end_with_mocked_http(self):
         cfg = copy.deepcopy(load_config())

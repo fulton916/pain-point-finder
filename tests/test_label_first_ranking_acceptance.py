@@ -223,7 +223,7 @@ LABEL_FIRST = re.compile(r"label first|by (evidence )?label|ordered by evidence 
 
 
 class TestDocsDescribeNewOrder(unittest.TestCase):
-    """Done when: the printed ranking note, CLAUDE.md, README and SKILL.md describe the new order;
+    """Done when: the printed ranking note, docs/scoring.md, README and the skill describe the new order;
     the installed skill copy is identical to docs/skill/SKILL.md; full suite green."""
 
     INSTALLED = Path.home() / ".claude" / "skills" / "pain-point-finder" / "SKILL.md"
@@ -257,9 +257,10 @@ class TestDocsDescribeNewOrder(unittest.TestCase):
         self.assertIn("comment_thresholds", note)
         self.assertIn(note.split(" Collected text")[0][:60], ppf.format_md(result))
 
-    def test_claude_md(self):
-        text = self.read("CLAUDE.md")
-        self.assert_label_first(text, "CLAUDE.md")
+    def test_scoring_md_and_claude_md(self):
+        self.assert_label_first(self.read("CLAUDE.md"), "CLAUDE.md")
+        text = self.read("docs/scoring.md")  # the full rules, moved out of CLAUDE.md in issue #89
+        self.assert_label_first(text, "docs/scoring.md")
         self.assertIn("comment_thresholds", text)
 
     def test_readme(self):
@@ -270,10 +271,12 @@ class TestDocsDescribeNewOrder(unittest.TestCase):
     def test_skill(self):
         text = self.read("docs/skill/SKILL.md")
         self.assert_label_first(text, "docs/skill/SKILL.md")
+        text = self.read("docs/skill/references/output.md")
+        self.assert_label_first(text, "docs/skill/references/output.md")
         self.assertIn("comment_thresholds", text)
 
     def test_old_score_only_wording_gone(self):
-        for rel in ("README.md", "docs/skill/SKILL.md"):
+        for rel in ("README.md", "docs/skill/SKILL.md", "docs/skill/references/output.md"):
             self.assertNotIn("Rows are ordered by score within the result set, then recency", self.read(rel), rel)
             self.assertNotIn("Rows are ordered by score percentile within this result set", self.read(rel), rel)
 

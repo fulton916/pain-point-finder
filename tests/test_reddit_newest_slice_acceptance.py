@@ -252,8 +252,8 @@ class OfflineTrendTests(unittest.TestCase):
 
 
 class DocsDescribeNewOrderAndTrendMark(unittest.TestCase):
-    """Done when: CLAUDE.md (the rd Sources row, the Arctic Shift rate-limit paragraph, Output), README,
-    config.yaml comments on the slice keys and docs/skill/SKILL.md describe the new order and the trend mark."""
+    """Done when: docs/sources.md (the rd row, the Arctic Shift rate-limit paragraph), docs/scoring.md (Output),
+    README, config.yaml comments on the slice keys and the skill describe the new order and the trend mark."""
 
     @staticmethod
     def read(name):
@@ -264,20 +264,20 @@ class DocsDescribeNewOrderAndTrendMark(unittest.TestCase):
         self.assertTrue(found, prefix)
         return found[0]
 
-    def test_claude_md_rd_row_describes_newest_slice_then_rest(self):
-        row = self.line_starting(self.read("CLAUDE.md"), "| `rd` |")
+    def test_sources_md_rd_row_describes_newest_slice_then_rest(self):
+        row = self.line_starting(self.read("docs/sources.md"), "| `rd` |")
         self.assertRegex(row, r"newest (90-day|`?slice_days`?) slice first")
         self.assertIn("rest of the window", row)
 
-    def test_claude_md_rate_limit_paragraph_describes_newest_slice_then_rest(self):
-        para = self.line_starting(self.read("CLAUDE.md"), "Rate limits as checked")
+    def test_sources_md_rate_limit_paragraph_describes_newest_slice_then_rest(self):
+        para = self.line_starting(self.read("docs/sources.md"), "Rate limits as checked")
         arctic = para[para.index("Arctic Shift"):]
         self.assertRegex(arctic, r"newest")
         self.assertIn("rest of the window", arctic)
         self.assertRegex(arctic, r"from the first request|first request")
 
-    def test_claude_md_output_describes_trend_mark(self):
-        out = self.line_starting(self.read("CLAUDE.md"), "5. **Output.**")
+    def test_scoring_md_output_describes_trend_mark(self):
+        out = self.line_starting(self.read("docs/scoring.md"), "5. **Output.**")
         self.assertIn("partial: back to", out)
         self.assertIn("trend_partial", out)
 
@@ -299,9 +299,11 @@ class DocsDescribeNewOrderAndTrendMark(unittest.TestCase):
         self.assertIn("partial: back to", comments)
 
     def test_skill_describes_new_order_and_trend_mark(self):
-        text = self.read("docs/skill/SKILL.md")
+        self.assertIn("partial: back to", self.read("docs/skill/SKILL.md"))
+        text = self.read("docs/skill/references/sources.md")
         self.assertRegex(text, r"newest 90 days first")
         self.assertIn("rest of the window", text)
+        text = self.read("docs/skill/references/output.md")
         self.assertIn("partial: back to", text)
         self.assertIn("trend_partial", text)
 

@@ -263,7 +263,8 @@ class DoneWhenMisspelledSourceStopsSearch(unittest.TestCase):
 
 
 class DoneWhenDocsDescribeRetry(unittest.TestCase):
-    """CLAUDE.md (Sources table HN row, Scoring), README and docs/skill/SKILL.md describe the retry."""
+    """docs/sources.md (HN row), docs/scoring.md, README and the skill's references/flags.md describe the retry.
+    (Issue #89 moved these parts out of CLAUDE.md and SKILL.md.)"""
 
     RETRY_WORDS = re.compile(r"title and (story )?text", re.I)
 
@@ -272,14 +273,14 @@ class DoneWhenDocsDescribeRetry(unittest.TestCase):
         self.assertIn("points > 10", text, f"{where}: retry floor missing")
         self.assertRegex(text, r"found 0 titles", f"{where}: header line missing")
 
-    def test_claude_md_hn_row(self):
-        text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+    def test_sources_md_hn_row(self):
+        text = (ROOT / "docs" / "sources.md").read_text(encoding="utf-8")
         row = next(line for line in text.splitlines() if line.startswith("| `hn` |"))
-        self._check(row, "CLAUDE.md HN row")
+        self._check(row, "docs/sources.md HN row")
 
-    def test_claude_md_scoring_section_describes_source_name_check(self):
+    def test_scoring_md_scoring_section_describes_source_name_check(self):
         # Read as: the Scoring section documents this issue's scoring change (unknown source names).
-        text = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        text = (ROOT / "docs" / "scoring.md").read_text(encoding="utf-8")
         scoring = text.split("## Scoring", 1)[1].split("\n## ", 1)[0]
         self.assertIn("validate_scoring", scoring)
         self.assertIn("redit", scoring)
@@ -290,7 +291,7 @@ class DoneWhenDocsDescribeRetry(unittest.TestCase):
         self._check((ROOT / "README.md").read_text(encoding="utf-8"), "README.md")
 
     def test_skill(self):
-        self._check((ROOT / "docs" / "skill" / "SKILL.md").read_text(encoding="utf-8"), "docs/skill/SKILL.md")
+        self._check((ROOT / "docs" / "skill" / "references" / "flags.md").read_text(encoding="utf-8"), "docs/skill/references/flags.md")
 
 
 if __name__ == "__main__":
