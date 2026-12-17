@@ -102,7 +102,7 @@ class TestNoCodeChange(unittest.TestCase):
     def test_only_docs_and_tests_changed(self):
         def git(*a):
             return subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True).stdout.split()
-        changed = set(git("diff", "--name-only", "origin/main")) | set(git("ls-files", "--others", "--exclude-standard"))
+        changed = set(git("diff", "--name-only", "origin/main...HEAD")) | set(git("diff", "--name-only", "HEAD")) | set(git("ls-files", "--others", "--exclude-standard"))
         bad = [f for f in changed if not (f == "docs/sources.md" or f.startswith("tests/"))]
         self.assertEqual(bad, [], "files outside docs/sources.md and tests/: %r" % bad)
 
