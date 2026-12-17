@@ -73,6 +73,7 @@ import_ideaexchange.py   IdeaExchange: search() reads data/ideaexchange.csv dire
 merge_and_score.py       dedupe, normalize, weight, label
 docs/sources.md          every source in full: endpoints, settings, rate limits, terms, rejected routes
 docs/scoring.md          ranking, labels, kinds, intents and output in full
+docs/measurements/       live measurement notes behind a config value (e.g. the Reddit refusal cap, #93)
 docs/skill/              the Claude skill: SKILL.md plus references/ (keep ~/.claude/skills/pain-point-finder/ identical)
 tests/                   unittest suite
 .github/workflows/tests.yml  GitHub Actions: runs the unittest suite on every PR to main
