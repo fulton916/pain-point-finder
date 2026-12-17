@@ -396,6 +396,9 @@ reddit:
   # "(partial: back to <date>)"; when none got through, the subreddit is skipped with a note.
   slice_days: 90
   slice_pause_seconds: 6
+  # 2 kept after issue #93 (measured 2026-12-17, docs/measurements/reddit-refusals-2026-12-17.md): over the
+  # same 3 questions, 3 rounds, 21 subreddit walks each, 2 skipped 8 walks; 4 (refused slices down to 7 days)
+  # skipped 12, a 30-day first slice 12 and both 11. A higher cap only rescued 7- to 11-day slices of a few posts.
   slice_retries: 2
   # 45 since issue #86 (measured 2026-12-08 at 18, 30, 45 and 60): at 18 the budget ended every walk that
   # got an answer, at 30 two of three; at 45 and 60 none, as three refusals in a row ended the walk first.
