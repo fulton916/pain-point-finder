@@ -137,7 +137,6 @@ Save as `data/output/themes.md`. Mark each item complaint, request, how-to or ne
 Long-range items. Open an issue when one is about to start.
 
 - Reddit comments (not just posts) from Arctic Shift, if post-level evidence turns out too thin. Watch for the archive stopping after March 2027.
-- Review sites (G2, Capterra) via manual CSV.
 - A simple dashboard view of `ranked.csv`.
 - Use the evidence store's pile: percentiles against every record ever fetched, and trend checks (is a complaint growing?). Today `data/evidence.db` is a 24-hour cache plus a log of every search run; the pile is intent in `store.py`, not a feature. Build this or trim the store to a cache.
 - Search by URL: paste a Reddit thread link found anywhere (Google, a forum) and fetch that post from Arctic Shift by id with its real score, so it ranks alongside the other sources. Works around the archive's weak full-text search without touching reddit.com.
