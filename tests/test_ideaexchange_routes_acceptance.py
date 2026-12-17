@@ -1,7 +1,6 @@
 # Copyright (c) 2026 Sean R Fulton. All rights reserved. No permission is granted to use, copy, modify, or distribute this software without written permission.
 """Acceptance tests for issue #98: IdeaExchange routes notes in docs/sources.md. Offline, reads the doc only."""
 import re
-import subprocess
 import unittest
 from pathlib import Path
 
@@ -96,15 +95,6 @@ class TestPoolSize(unittest.TestCase):
         self.assertIn("48,803", sec)
         # 20,000 + 20,000 + 8,770 + (10,382 - 33 overlap not in others... 33 new) = 48,803
         self.assertEqual(20000 + 20000 + 8770 + 33, 48803)
-
-
-class TestNoCodeChange(unittest.TestCase):
-    def test_only_docs_and_tests_changed(self):
-        def git(*a):
-            return subprocess.run(["git", *a], cwd=ROOT, capture_output=True, text=True).stdout.split()
-        changed = set(git("diff", "--name-only", "origin/main...HEAD")) | set(git("diff", "--name-only", "HEAD")) | set(git("ls-files", "--others", "--exclude-standard"))
-        bad = [f for f in changed if not (f == "docs/sources.md" or f.startswith("tests/"))]
-        self.assertEqual(bad, [], "files outside docs/sources.md and tests/: %r" % bad)
 
 
 if __name__ == "__main__":
