@@ -58,14 +58,22 @@ GOOD = {
 class FakeSession:
     """Answers by URL. Records every call (url, params, headers, thread name)."""
 
-    def __init__(self, routes: dict | None = None):
+    def __init__(self, routes: dict | None = None, rendezvous: bool = False):
         self.routes = dict(GOOD, **(routes or {}))
         self.calls: list[tuple] = []
         self.lock = threading.Lock()
+        # rendezvous=True: the first two calls wait for each other, so two threads must be alive at once
+        # (issue #94). A fake that returns at once lets one pool worker run every check in turn.
+        self.barrier = threading.Barrier(2, timeout=5) if rendezvous else None
+        self.waiting = 2 if rendezvous else 0
 
     def get(self, url, params=None, headers=None, timeout=None):
         with self.lock:
             self.calls.append((url, dict(params or {}), dict(headers or {}), threading.current_thread().name, timeout))
+            wait = self.waiting > 0
+            self.waiting -= wait
+        if wait:
+            self.barrier.wait()
         # Longest matching key wins, so api.bsky.app never answers for public.api.bsky.app.
         for key in sorted(self.routes, key=len, reverse=True):
             if key in url:
@@ -96,9 +104,10 @@ class DoctorBase(unittest.TestCase):
             if common.env(name):
                 common.SECRETS.add(common.env(name))
 
-    def run_doctor(self, argv: list[str], env: dict | None = None, routes: dict | None = None):
+    def run_doctor(self, argv: list[str], env: dict | None = None, routes: dict | None = None,
+                   rendezvous: bool = False):
         """ppf.main(['doctor', ...]) with the given environment and a fake internet. Returns (rc, stdout, session)."""
-        session = FakeSession(routes)
+        session = FakeSession(routes, rendezvous)
         out = io.StringIO()
         with mock.patch.dict("os.environ", ALL_KEYS if env is None else env, clear=True), \
              mock.patch.object(doctor.requests, "Session", return_value=session), \
@@ -170,7 +179,9 @@ class AllSourcesTests(DoctorBase):
         self.assertTrue(all(c[4] == doctor.TIMEOUT for c in session.calls))
 
     def test_checks_run_in_parallel_threads(self):
-        _, _, session = self.run_doctor([])
+        # The first two requests wait for each other (Barrier, 5 s), so they can only finish if two checks run on
+        # two threads at once. Without it a pool worker that is idle again could run every check (issue #94).
+        _, _, session = self.run_doctor([], rendezvous=True)
         names = {c[3] for c in session.calls}
         self.assertTrue(all(n.startswith("doctor") for n in names), names)
         self.assertGreater(len(names), 1)
