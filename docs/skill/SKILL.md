@@ -97,7 +97,7 @@ Full lines, with the site and subreddit topic maps, are in `references/flags.md`
 | `--trend` | One header line per source counting its records per half-year. | off |
 | `--limit 10` | Rows to print in each kind's block. | `30` |
 | `--refresh` | Skip the 24-hour cache. Only when the user asks for fresh data. | off |
-| `--repos owner/name,owner/other` | `gh` and `gd` only: search just these repos. | all of GitHub |
+| `--repos owner/name,owner/other` | `gh` and `gd`: search just these repos. `gr`: look each one up by name (stars, last push, `archived`/`stale`) instead of the word search; a missing name gets a header note. | all of GitHub |
 | `--title-only` / `--no-title-only` | `hn` only: match titles only, or the story text too. With neither flag, a search that finds no title asks once more with title and text. | title only |
 | `--site cooking` | `se` only: the site to search, by API name. Pass it when the header names the wrong site or says `se` was skipped. | picked from the question |
 | `--subreddits sysadmin,devops` | `rd` only: the subreddits to search. When the automatic pick is wrong or Reddit was skipped, run again with this flag. | picked from the question |

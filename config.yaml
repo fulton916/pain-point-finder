@@ -194,6 +194,11 @@ github_repos:
   # matches almost any question. Each drop is logged. The value is in the cache scope, so changing it
   # makes every source (not only this one) fetch again once.
   max_description_chars: 1000
+  # Named lookup (issue #96): with --repos owner/name,... each repository is fetched by name from
+  # GET <lookup_endpoint>/{owner}/{name} instead of the word search, one request each from the core budget
+  # (5,000/hour with a token, 60 without; checked 2026-12-17), this many seconds apart.
+  lookup_endpoint: https://api.github.com/repos
+  lookup_delay_seconds: 0.5
 
 stackexchange:
   # API v2.3 advanced search. Terms pasted and cleared 2026-11-25: attribution required (CC BY-SA),
