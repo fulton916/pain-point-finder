@@ -119,13 +119,51 @@ class NamedLookupTests(unittest.TestCase):
         with mock.patch.object(gr, "env", return_value=""):
             self.assertNotIn("Authorization", gr.headers())
 
-    def test_other_http_errors_fail_the_source(self):
-        class Refusing(FakeSession):
+    def test_another_http_error_on_one_name_keeps_the_others(self):
+        class Blocked(FakeSession):
             def get(self, url, params=None, headers=None, timeout=None):
-                return FakeResponse({}, status=401)
+                if url.endswith("/blocked/repo"):
+                    self.urls.append(url)
+                    return FakeResponse({}, status=451)
+                return super().get(url, params, headers, timeout)
+        session = Blocked(KNOWN)
+        notes: list[str] = []
         with mock.patch.object(gr, "env", return_value="tok"):
-            with self.assertRaises(requests.HTTPError):
-                gr.search(Refusing({}), CFG, "limits", SINCE, repos=["jongpie/NebulaLogger"], notes=[])
+            records = gr.search(session, CFG, "limits", SINCE, repos=["blocked/repo", "jongpie/NebulaLogger"], notes=notes)
+        self.assertEqual([r["title"] for r in records], ["jongpie/NebulaLogger"])
+        self.assertEqual(notes, ["github_repos: blocked/repo failed (HTTP 451)."])
+
+    def test_a_rate_limit_stops_at_once_keeps_what_came_back_and_names_the_rest(self):
+        class Limited(FakeSession):
+            def get(self, url, params=None, headers=None, timeout=None):
+                if len(self.urls) >= 1:
+                    self.urls.append(url)
+                    resp = FakeResponse({"message": "API rate limit exceeded"}, status=403)
+                    resp.headers = {"X-RateLimit-Reset": "9999999999"}  # far away: must not be waited for
+                    return resp
+                return super().get(url, params, headers, timeout)
+        session = Limited(KNOWN)
+        notes: list[str] = []
+        with mock.patch.object(gr, "env", return_value="tok"), mock.patch("time.sleep") as sleep:
+            records = gr.search(session, CFG, "limits", SINCE,
+                                repos=["jongpie/NebulaLogger", "old/archived-tool", "someone/a-fork"], notes=notes)
+        self.assertEqual([r["title"] for r in records], ["jongpie/NebulaLogger"])
+        self.assertEqual(len(session.urls), 2)
+        self.assertEqual(notes, ["github_repos: stopped at old/archived-tool (rate limit), 1 more not asked: someone/a-fork."])
+        self.assertTrue(all(c.args[0] < 60 for c in sleep.call_args_list), sleep.call_args_list)
+
+    def test_a_server_error_is_tried_once_more(self):
+        class Flaky(FakeSession):
+            def get(self, url, params=None, headers=None, timeout=None):
+                if not self.urls:
+                    self.urls.append(url)
+                    return FakeResponse({}, status=502)
+                return super().get(url, params, headers, timeout)
+        session = Flaky(KNOWN)
+        with mock.patch.object(gr, "env", return_value="tok"), mock.patch("time.sleep"):
+            records = gr.search(session, CFG, "limits", SINCE, repos=["jongpie/NebulaLogger"], notes=[])
+        self.assertEqual(len(records), 1)
+        self.assertEqual(len(session.urls), 2)
 
     def test_without_repos_the_word_search_runs(self):
         for repos in (None, []):

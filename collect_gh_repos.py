@@ -48,7 +48,7 @@ from datetime import datetime, timezone
 import requests
 
 import collect_gh
-from common import env, get_json, log, make_record, now_iso, validate_record
+from common import RateLimited, env, get_json, log, make_record, now_iso, validate_record
 
 SOURCE = "github_repos"
 # What a row from this source is evidence of (issue #67): one of common.KINDS.
@@ -206,10 +206,26 @@ def items_to_records(items: list[dict], fetched_at: str, body_max_chars: int, ke
     return sorted(by_url.values(), key=lambda r: (-(r["score"] or 0), r["url"]))
 
 
+def fetch_one(session: requests.Session, url: str) -> dict:
+    """One repository by name. get_json gets a single try, so a rate limit raises RateLimited at once instead
+    of sleeping until X-RateLimit-Reset (up to an hour on the 60-an-hour unauthenticated budget); a server
+    error or a dropped connection (RuntimeError) is tried once more after 2 seconds."""
+    for attempt in (1, 2):
+        try:
+            item, _ = get_json(session, url, headers=headers(), max_tries=1)
+            return item
+        except RuntimeError:
+            if attempt == 2:
+                raise
+            time.sleep(2)
+    return {}
+
+
 def lookup(session: requests.Session, cfg: dict, repos: list[str], notes: list[str] | None) -> list[dict]:
     """Issue #96: fetch each named repository (owner/name) directly, one GET /repos/{owner}/{name} each.
-    A name that is not owner/name, or that GitHub answers 404 for, adds one sentence to notes and is
-    skipped; any other HTTP error or a rate limit fails the source as a search error would. Repeats
+    A name that is not owner/name, or that GitHub answers 404 or another HTTP error for, adds one sentence
+    to notes and is skipped. A rate limit, or no answer after a retry, stops the loop with one sentence
+    naming the names not asked; the repositories found so far still come back. Repeats
     (ignoring case) are asked once. Returns the records, most stars first."""
     gr = cfg.get("github_repos") or {}
     endpoint = str(gr.get("lookup_endpoint", DEFAULT_LOOKUP_ENDPOINT)).rstrip("/")
@@ -219,8 +235,8 @@ def lookup(session: requests.Session, cfg: dict, repos: list[str], notes: list[s
     records: list[dict] = []
     seen: set[str] = set()
     asked = 0
-    for name in repos:
-        name = name.strip().strip("/")
+    for i, raw in enumerate(repos):
+        name = str(raw).strip().strip("/")
         if not name or name.lower() in seen:
             continue
         seen.add(name.lower())
@@ -233,14 +249,24 @@ def lookup(session: requests.Session, cfg: dict, repos: list[str], notes: list[s
             time.sleep(delay)
         asked += 1
         try:
-            item, _ = get_json(session, f"{endpoint}/{name}", headers=headers())
+            item = fetch_one(session, f"{endpoint}/{name}")
         except requests.HTTPError as e:
-            if e.response is not None and e.response.status_code == 404:
-                log.warning("github_repos: %s not found", name)
-                if notes is not None:
-                    notes.append(f"github_repos: {name} not found.")
-                continue
-            raise
+            status = e.response.status_code if e.response is not None else "?"
+            sentence = f"github_repos: {name} not found." if status == 404 else f"github_repos: {name} failed (HTTP {status})."
+            log.warning("%s", sentence)
+            if notes is not None:
+                notes.append(sentence)
+            continue
+        except (RateLimited, RuntimeError) as e:
+            # The budget is spent (or GitHub is down): asking the rest would fail the same way, so stop and
+            # keep what came back. The note names what was not asked and keeps the answer out of the cache.
+            left = [str(n).strip() for n in repos[i + 1:] if str(n).strip()]
+            sentence = (f"github_repos: stopped at {name} ({'rate limit' if isinstance(e, RateLimited) else 'no answer'})"
+                        + (f", {len(left)} more not asked: {', '.join(left)}." if left else "."))
+            log.warning("%s", sentence)
+            if notes is not None:
+                notes.append(sentence)
+            break
         if not isinstance(item, dict):
             continue
         rec = to_record(item, fetched_at, body_max_chars)
