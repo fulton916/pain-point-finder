@@ -131,7 +131,7 @@ python ppf.py search "flow fault path email" --sources hn,gh,se --since 24m --li
 | `--limit N` | Rows to print in each kind's block (see "Row kinds" below). | `30` |
 | `--refresh` | Fetch again instead of using the cache. | off |
 | `--trend` | Add one header line per source with its record count per half-year inside the window, for example `reddit: 2024H2 12, 2025H1 31, 2025H2 44` (`meta.trend` in JSON). Counts, not a judgment. | off |
-| `--repos owner/name,owner/other` | GitHub issues and Discussions only (not `gr`): search these repos instead of all of GitHub. | all of GitHub |
+| `--repos owner/name,owner/other` | GitHub issues and Discussions: search these repos instead of all of GitHub. GitHub repositories (`gr`): look each named repository up directly (stars, last push, status) instead of the word search; a name that does not exist gets a header note. | all of GitHub |
 | `--title-only` / `--no-title-only` | Hacker News only: match the title only, or title and text. When the default title-only search finds no story, the tool asks once more with title and text at the same floor (more than 10 points), and the header says so: `hackernews found 0 titles; searched title and text (points > 10) and found N`. Neither flag retries, and a retried answer is not cached. | title only |
 | `--site cooking` | Stack Exchange only: which site to search, by its API name (`salesforce`, `cooking`, `stackoverflow`, `serverfault`, ...). Without it the question picks the site (see below). | picked from the question |
 | `--subreddits sysadmin,devops` | Reddit only: which subreddits to search. Without it the question picks them (see below). The archive has no all-of-Reddit keyword search. | picked from the question |
@@ -187,6 +187,14 @@ python ppf.py search "design skill claude" --sources gr --since 12m --format com
 Some repositories paste tens of thousands of words into their description so they match almost any search. The tool drops a repository whose description is over 1000 characters (real ones stay under about 550; the stuffed ones measured on 2026-12-06 had over 63,000) and logs its name. Change `github_repos.max_description_chars` in `config.yaml` to move the limit, or set it to `0` to turn the rule off.
 
 Each row is `owner/name` with its stars, last push date and link; the snippet is the description, then the language and topics. Stars measure interest or use, not a shared problem, so a `gr` row alone is never labeled above Moderate (Moderate from 100 stars), and every result that includes it prints that caveat. Use it alongside the other sources: `--sources gh,gr` asks both in one search. It uses the same `GITHUB_TOKEN` as `gh` and the same search budget (30 searches a minute with a token, 10 without).
+
+When you already know the tools, name them with `--repos` and `gr` looks each one up directly instead of searching words, so a word search cannot miss them:
+
+```
+python ppf.py search "limits" --sources gr --repos SFDO-Community/declarative-lookup-rollup-summaries,jongpie/NebulaLogger
+```
+
+Each named repository comes back as a normal `gr` row (stars, created and last-push dates, `archived` or `stale`), whatever `--since` says. A name that does not exist prints `github_repos: owner/name not found.` in the header, and the others still print. Each name costs one request from GitHub's general budget (5,000 an hour with a token, 60 without), not the search budget.
 
 **Which subreddits Reddit searches.** The archive can only search inside a named subreddit, so the tool needs a list every time. Without `--subreddits` it picks one from your question, in this order:
 

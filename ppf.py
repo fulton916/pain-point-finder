@@ -871,7 +871,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--refresh", action="store_true", help="ignore the cache and fetch again")
     s.add_argument("--trend", action="store_true", help="add one header line per source with its record count per "
                    "half-year inside the window (2024H2 12, 2025H1 31, ...); meta.trend in JSON")
-    s.add_argument("--repos", help="GitHub issues and Discussions only: comma list of owner/name to search instead of all of GitHub")
+    s.add_argument("--repos", help="GitHub: comma list of owner/name. Issues and Discussions search just these repos "
+                   "instead of all of GitHub; repositories (gr) look each one up by name (stars, last push, status) "
+                   "instead of the word search")
     title = s.add_mutually_exclusive_group()
     title.add_argument("--title-only", action="store_true", help="Hacker News: match the title only (config default)")
     title.add_argument("--no-title-only", action="store_true", help="Hacker News: match title and text")
