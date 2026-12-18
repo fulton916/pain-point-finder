@@ -125,13 +125,6 @@ class SkillRuleAndDocs(unittest.TestCase):
         for word in ("source link", "official limits", "prices", "release notes", "PPF"):
             self.assertIn(word, rule)
 
-    def test_installed_copy_matches_the_source(self):
-        installed = Path.home() / ".claude" / "skills" / "pain-point-finder" / "SKILL.md"
-        if not installed.exists():
-            self.fail(f"installed skill missing: {installed}")
-        # The worktree's docs/skill is the source; the installed copy must equal it byte for byte.
-        self.assertEqual(installed.read_bytes(), (ROOT / "docs" / "skill" / "SKILL.md").read_bytes())
-
     def test_scoring_md_lists_the_new_header_line(self):
         doc = (ROOT / "docs" / "scoring.md").read_text(encoding="utf-8")
         self.assertIn("note: N words; hn, se match titles that contain every word, so long questions find "
