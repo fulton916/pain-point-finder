@@ -540,6 +540,10 @@ def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, p
         "rows": out_rows,
     }
     repeated = [m for m in merge_log if m["reason"] == merge_and_score.REPEATED_REASON]
+    long_note = long_query_note(cfg, query, sources)
+    if long_note:
+        # Issue #97: only when the question is long, so other output is unchanged.
+        result["meta"]["long_query"] = long_note
     if repeated:
         # Issue #74: only when a fold happened, so other output is unchanged. Each entry is one folded row.
         result["meta"]["repeated"] = len(repeated)
@@ -637,6 +641,23 @@ def trend_lines(meta: dict) -> list[str]:
     return lines
 
 
+# Sources whose search needs every word in the title (issue #97). A long question finds little there.
+TITLE_ONLY_SOURCES = ("hn", "gh", "gd", "se")
+LONG_QUERY_WORDS = 4  # more words than this, with a title-only source asked, prints the note
+
+
+def long_query_note(cfg: dict, query: str, sources: list[str]) -> str:
+    """The header line that says a long question finds little in title-only sources (issue #97), or "".
+    The config `topic` word is not counted. The note never changes the search."""
+    topic = str(cfg.get("topic") or "").strip().lower()
+    n = sum(1 for w in query.lower().split() if w != topic)
+    asked = [s for s in sources if s in TITLE_ONLY_SOURCES]
+    if n <= LONG_QUERY_WORDS or not asked:
+        return ""
+    return (f"note: {n} words; {', '.join(asked)} match titles that contain every word, so long questions "
+            f"find little. Try 2 to 4 words.")
+
+
 TREND_HEADING = "Trend (records per half-year inside the window, by posting date, else last activity):"
 
 
@@ -667,6 +688,8 @@ def format_md(result: dict) -> str:
         source_line(m),
         "",
     ]
+    if m.get("long_query"):
+        lines += [m["long_query"], ""]
     if intent_line(m):
         lines += [intent_line(m), ""]
     if m.get("trend"):
@@ -719,9 +742,12 @@ def format_compact(result: dict) -> str:
     """One line per row and no snippet, for a caller that pays for every character (a Claude session).
     `Label | source | score units | date | status | title | url`; `-` is a field the source did not give.
     A `## <heading> (<kind>, N of M rows)` line opens each kind's block (issue #67).
-    The header keeps the source line, the trend lines, the note and the attribution lines."""
+    The header keeps the source line, the long-question note (issue #97), the trend lines, the note and the
+    attribution lines."""
     m = result["meta"]
     lines = [f"Pain Point Finder: \"{m['query']}\"", source_line(m)]
+    if m.get("long_query"):
+        lines.append(m["long_query"])
     if intent_line(m):
         lines.append(intent_line(m))
     if m.get("trend"):
