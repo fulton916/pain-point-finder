@@ -9,6 +9,7 @@ written and no data/raw folder is made in the repo.  Run:  python -m unittest -v
 from __future__ import annotations
 
 import csv
+import os
 import io
 import json
 import shutil
@@ -21,6 +22,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+os.environ["PPF_IE_EXPORTS_DIR"] = ""  # never read the real exports on this machine (issue #102)
+os.environ["PPF_IE_LOCAL_CSV"] = ""  # nor the full list kept on this machine (issue #102)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import common  # noqa: E402
@@ -89,6 +92,7 @@ class FreshWorktreeReturnsRowsWithoutTheImporter(unittest.TestCase):
 
     def run_cli(self, *args: str) -> tuple[subprocess.CompletedProcess, dict]:
         proc = subprocess.run([sys.executable, "ppf.py", "search", *args, "--format", "json"], cwd=self.root,
+                              env={**os.environ, "PPF_IE_EXPORTS_DIR": "", "PPF_IE_LOCAL_CSV": "data/ideaexchange_local.csv"},
                               capture_output=True, text=True, encoding="utf-8", timeout=120)
         self.assertEqual(proc.returncode, 0, proc.stderr)
         return proc, json.loads(proc.stdout)
@@ -105,7 +109,10 @@ class FreshWorktreeReturnsRowsWithoutTheImporter(unittest.TestCase):
         _, result = self.run_cli("flow", "--sources", "ie", "--refresh")
         note = result["meta"]["note"] + json.dumps(result["meta"]["per_source"])
         self.assertNotIn("not found", note)
-        self.assertNotIn("import_ideaexchange", note)
+        # Issue #102: a fresh clone has no full list, so the header warns and says how to rebuild it with
+        # --merge; it never asks for the old import step (issue #47).
+        self.assertNotRegex(note, r"import_ideaexchange(?!\.py --merge)")
+        self.assertIn("WARNING: the full list (ideaexchange_local.csv) is missing", note)
         self.assertNotIn("error", result["meta"]["per_source"]["ideaexchange"])
 
     def test_fresh_clone_search_does_not_need_or_make_the_jsonl(self):

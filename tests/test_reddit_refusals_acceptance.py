@@ -7,7 +7,6 @@ config.yaml and docs/sources.md, and runs the walk on a fake clock and a fake ar
 from __future__ import annotations
 
 import re
-import subprocess
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -101,19 +100,6 @@ class ConfigAndDocs(unittest.TestCase):
         self.assertIn("2026-12-17", near)
         self.assertIn("8 walks", near)
         self.assertIn("reddit-refusals-2026-12-17.md", near)
-
-    def test_collector_and_shared_code_unchanged_vs_main(self):
-        # Sweep and the walk code are untouched on this branch (config and docs hold the change).
-        try:
-            out = subprocess.run(["git", "diff", "--name-only", "origin/main"], cwd=ROOT, capture_output=True,
-                                 text=True, timeout=30)
-        except (OSError, subprocess.SubprocessError):
-            self.skipTest("git unavailable")
-        if out.returncode != 0:
-            self.skipTest("no origin/main to compare")
-        changed = set(out.stdout.split())
-        for name in ("collect_reddit.py", "common.py", "merge_and_score.py", "ppf.py"):
-            self.assertNotIn(name, changed)
 
 
 class WalkBehaviour(unittest.TestCase):

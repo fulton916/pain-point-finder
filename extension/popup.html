@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Sean R Fulton. All rights reserved. No permission is granted to use, copy, modify,
+     or distribute this software without written permission. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Export IdeaExchange list</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --text: #1d1d1f; --soft: #56565c; --btn: #0b5cab; --btn-hover: #094a8a; --btn-text: #fff; --bad: #a61b1b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #202124; --text: #f1f1f3; --soft: #b9b9c0; --btn: #8ab8f0; --btn-hover: #a9cbf5; --btn-text: #10233a; --bad: #ffb0a8; }
+  }
+  body { width: 288px; margin: 0; padding: 16px; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; }
+  h1 { margin: 0 0 4px; font-size: 16px; text-wrap: balance; }
+  p { margin: 0; overflow-wrap: anywhere; }
+  #hint { color: var(--soft); }
+  button { display: block; width: 100%; min-height: 40px; margin: 12px 0 0; border: 0; border-radius: 6px; background: var(--btn); color: var(--btn-text); font: inherit; font-weight: 600; cursor: pointer; }
+  button:hover { background: var(--btn-hover); }
+  button:disabled { opacity: .55; cursor: default; }
+  button:focus-visible { outline: 3px solid var(--text); outline-offset: 2px; }
+  label { display: block; margin-top: 12px; font-weight: 600; }
+  label span { font-weight: 400; color: var(--soft); }
+  input { box-sizing: border-box; width: 100%; min-height: 36px; margin-top: 4px; padding: 6px 8px; border: 1px solid var(--soft); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; font-variant-numeric: tabular-nums; }
+  input:focus-visible { outline: 3px solid var(--btn); outline-offset: 1px; }
+  #stop { background: transparent; color: var(--text); border: 1px solid var(--soft); }
+  #stop:hover { background: transparent; text-decoration: underline; }
+  [hidden] { display: none !important; }
+  #result:not(:empty) { margin-top: 12px; }
+  #result { white-space: pre-line; font-variant-numeric: tabular-nums; }
+  #result.bad { color: var(--bad); }
+</style>
+</head>
+<body>
+<h1>Export this list page</h1>
+<p id="hint">Saves the ideas on this page to a CSV file in your Downloads folder.</p>
+<label for="want">How many ideas <span>(empty: the ones shown now)</span></label>
+<input id="want" type="number" inputmode="numeric" min="1" max="5000" step="1" placeholder="for example 155">
+<button id="export" type="button">Export</button>
+<button id="stop" type="button" hidden>Stop and save what is loaded</button>
+<p id="result" role="status"></p>
+<script src="popup.js"></script>
+</body>
+</html>

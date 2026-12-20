@@ -123,6 +123,9 @@ def check_se(session: requests.Session, cfg: dict) -> str:
 
 
 def _ie_path(cfg: dict) -> str:
+    local = import_ideaexchange.local_path(cfg)  # the full list, when it exists (issue #102)
+    if local is not None and local.exists():
+        return f"data/{local.name}" if local.parent.name == "data" else str(local)
     return (cfg.get("ideaexchange") or {}).get("csv_path") or "data/ideaexchange.csv"
 
 
@@ -133,7 +136,7 @@ def check_ie(session: requests.Session, cfg: dict) -> str:
         raise Skip(why)
     if not records:
         raise Skip(f"ideaexchange: {_ie_path(cfg)} has no valid rows, so a search finds nothing there.")
-    return f"{len(records)} ideas parsed"
+    return import_ideaexchange.searched_line(cfg, len(records)).replace("IdeaExchange: searched", "can search")
 
 
 def check_rd(session: requests.Session, cfg: dict) -> str:

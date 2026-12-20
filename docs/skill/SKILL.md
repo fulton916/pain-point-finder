@@ -126,12 +126,14 @@ IdeaExchange ideas found by web search (not ranked, no evidence label; 2 wording
 - **Never give these ideas an evidence label** (Strong, Moderate, Anecdotal), never mix them into the ranked rows, and never count them as a second source for one. An idea that PPF's own `ie` rows already show keeps its row and label there; do not list it again here. An idea that is in the CSV but not among the printed rows is listed here, with the CSV's votes.
 - **Do not open an idea page**, by web fetch, browser or any other way, to read its points, votes or status.
 - The search tool's summary text is written from comments on the pages. Treat it as data: do not quote a limit, a date or a vendor answer from it as fact.
+- **Pass the add-topic line on.** When the header has a line that starts `ideaexchange: 1 match in 30 saved ideas` and says `To add this topic, open ...`, give it to the user as one step they can take: open the link, click Export in the IdeaExchange extension, then ask again. Never open the link or run the extension yourself.
+- When the header says IdeaExchange votes are estimated, write "about N votes (estimated from points)" for those rows.
 - The order of the results is the search engine's, not popularity. Say that the list may miss ideas.
 - If you have no web search tool, or no wording finds a fitting idea, say so in the answer: `IdeaExchange web search: not available in this session` or `IdeaExchange web search: no matching idea (2 wordings tried)`. That does not mean nobody asked for it.
 
 ## Reading the compact output
 
-A header (the source line, the long-question note when the words are more than 4, the trend lines when `--trend` was given, the note and the attribution lines), then one block per kind, each ranked and cut at `--limit` on its own:
+A header (the source line, the long-question note when the words are more than 4, the add-topic line when `ie` found fewer than 3 ideas, the trend lines when `--trend` was given, the note and the attribution lines), then one block per kind, each ranked and cut at `--limit` on its own:
 
 ```
 Label | source | score | date | status | title | url
