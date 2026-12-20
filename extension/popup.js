@@ -30,7 +30,9 @@ function report(job) {
   if (job.done === "none") return say("No ideas found. Wait until the list shows, then click Export again.", true);
   if (job.done.startsWith("error")) return say(`The page could not be read (${job.done.slice(7)}). Reload it, then try again.`, true);
   const short = job.want && job.rows < job.want
-    ? (job.done === "stopped" ? `\nStopped at ${count(job.rows)}.` : `\nThe list ended at ${count(job.rows)}, fewer than ${job.want.toLocaleString("en-US")}.`)
+    ? ({ stopped: `\nStopped at ${count(job.rows)}.`,
+        nobutton: `\nNo "View more results" button was found, so only the ${count(job.rows)} shown were saved.` }[job.done]
+       || `\nThe list ended at ${count(job.rows)}, fewer than ${job.want.toLocaleString("en-US")}.`)
     : "";
   const gaps = Object.entries(job.missing).map(([c, n]) => `${NAMES[c] || c} (${n})`);
   say(`Saved ${count(job.rows)} to ${job.file}.${short}`

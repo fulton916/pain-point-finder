@@ -409,7 +409,7 @@ python import_ideaexchange.py --sample
 
 ### Add ideas with the Chrome extension
 
-The small extension in `extension/` saves the ideas on an open IdeaExchange list page to a CSV file. It works only on ideas.salesforce.com and only when you click Export. Type how many ideas you want (any whole number up to 5,000) and it clicks the page's **Show more** button for you, one click every 3 seconds, until the list holds that many. It never opens an idea or searches the site by itself.
+The small extension in `extension/` saves the ideas on an open IdeaExchange list page to a CSV file. It works only on ideas.salesforce.com and only when you click Export. Type how many ideas you want (any whole number up to 5,000) and it clicks the page's **View more results** button for you, one click every 3 seconds, until the list holds that many. It never opens an idea or searches the site by itself.
 
 Load it once:
 

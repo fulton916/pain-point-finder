@@ -221,6 +221,7 @@ class ExtensionTests(unittest.TestCase):
         self.assertIn("Loading: 10 ideas of 40", got["progress"])
         self.assertIn("Stopped at 10 ideas.", got["stopped"]["message"])
         self.assertIn("whole number", got["badNumber"])
+        self.assertIn('No "View more results" button was found, so only the 5 ideas shown were saved.', got["noButton"])
         self.assertIn("not an IdeaExchange list page", got["otherSite"])
         self.assertTrue(got["otherSiteDisabled"])
         self.assertIn("No ideas found", got["empty"])

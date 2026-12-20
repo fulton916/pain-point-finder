@@ -92,6 +92,10 @@ try {
   answer.stopped = { name: stopped.suggestedFilename(), message: await popup.textContent("#result") };
   answer.address = page.url();
 
+  html = html.replace('document.querySelector("main").append(button);', "");
+  await open("https://ideas.salesforce.com/s/search?nobutton");
+  answer.noButton = (await exportNow("7")).message;
+
   html = "<!doctype html><title>Ideas</title><p>Loading</p>";
   await open("https://ideas.salesforce.com/s/search?empty");
   await popup.click("#export");

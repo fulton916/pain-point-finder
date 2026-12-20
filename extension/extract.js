@@ -130,8 +130,10 @@ var ideaExport = (() => {
   function showMoreButton(doc) {
     let found = null;
     walk(doc.body, (n) => {
-      if (!found && n.nodeType === 1 && (n.localName === "button" || n.getAttribute("role") === "button")
-          && /^(show|load|view) more$/i.test(clean(n.textContent)) && !n.disabled) found = n;
+      // The real list's button says "View more results" (seen 2026-12-20).
+      if (found || n.nodeType !== 1 || n.disabled) return;
+      if (!["button", "a"].includes(n.localName) && n.getAttribute("role") !== "button") return;
+      if (/^(show|load|view|see) more( results| ideas)?$/i.test(clean(n.textContent))) found = n;
     });
     return found;
   }
@@ -157,14 +159,15 @@ var ideaExport = (() => {
 
   async function run(doc, want) {
     if (job.running) return job;
-    Object.assign(job, { running: true, stop: false, want, loaded: 0, done: "", file: "", rows: 0, missing: {}, first: "" });
+    Object.assign(job, { running: true, stop: false, want, loaded: 0, clicks: 0, done: "", file: "", rows: 0, missing: {}, first: "" });
     try {
       let page = extractPage(doc);
       while (want && page.rows.length < want && !job.stop) {
         job.loaded = page.rows.length;
         const button = showMoreButton(doc);
-        if (!button) { job.done = "end"; break; }
+        if (!button) { job.done = job.clicks ? "end" : "nobutton"; break; }
         button.click();
+        job.clicks += 1;
         const before = page.rows.length;
         const until = Date.now() + WAIT_FOR_ROWS_MS;
         while (page.rows.length === before && Date.now() < until && !job.stop) {
