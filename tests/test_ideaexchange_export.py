@@ -180,6 +180,11 @@ class ExtensionTests(unittest.TestCase):
              ["1234", "In Development", "Building", "2006-11-16", "Sales - Teapots"]),
             (["T", "45.5K", "Points", "2/30/2020", "I got 12 points today", "Opened"], ["", "", "", "", ""]),
             (["T", "7", "Comments", "0", "points", "Status: Open"], ["0", "Open", "", "", ""]),
+            # The real page, read 2026-12-20: date and poster on one line, status in capitals, release below.
+            (["T", "Tableau & Analytics - Lightning Reports & Dashboards", "The new report subscription feature...",
+              "Posted 03/05/2015 by", "JP Recabarren", "95,080", "Points", "IN DEVELOPMENT", "Building", "Winter '24"],
+             ["95080", "In Development", "Building", "2015-03-05", "Tableau & Analytics - Lightning Reports & Dashboards"]),
+            (["T", "Posted 11/16/2006 by Orsolya Mate"], ["", "", "", "2006-11-16", ""]),
         ]
         js = ("const x=require(process.argv[1]);console.log(JSON.stringify(JSON.parse(process.argv[2]).map("
               "t=>{const r=x.parseRow('T',t);return [r.points,r.status,r.substatus,r.posted_date,r.category]})))")

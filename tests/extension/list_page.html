@@ -21,7 +21,7 @@ customElements.define("made-up-row", class extends HTMLElement {
     add("h3", "").append(Object.assign(document.createElement("a"), { href: `/s/idea/${id}/slug?x=1`, textContent: title }));
     if (category) add("span", category);
     add("p", "I have 12 points to make - Open the drawer. It was Delivered late on 1/1/2001, said 50 people.");
-    if (date) add("time", date);
+    if (date) add("span", `Posted ${date} by `).append(Object.assign(document.createElement("a"), { href: "/s/user-profile?userid=1", textContent: "Made Up Person" }));
     const box = add("div", "");
     add("b", points, box); add("span", "Points", box);
     add("span", status); if (sub) add("span", sub);

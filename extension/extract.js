@@ -20,8 +20,9 @@ var ideaExport = (() => {
   }
 
   // "Nov 16, 2006", "16 November 2006", "2006-11-16", "11/16/2006" (month first) -> "2006-11-16", else "".
+  // The real list says "Posted 11/16/2006 by <name>" (seen 2026-12-20); the name is dropped, never stored.
   function parseDate(text) {
-    const s = clean(text).replace(/^(posted|created|submitted)( on)?:? /i, "");
+    const s = clean(text).replace(/^(posted|created|submitted)( on)?:? /i, "").replace(/ by\b.*$/i, "");
     const month = (w) => MONTHS.indexOf(w.slice(0, 3).toLowerCase()) + 1;
     let m;
     if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) return isoDate(+m[1], +m[2], +m[3]);
