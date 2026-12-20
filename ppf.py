@@ -544,6 +544,9 @@ def _assemble(cfg, query, sources, since_text, since, now, limit, all_records, p
     if long_note:
         # Issue #97: only when the question is long, so other output is unchanged.
         result["meta"]["long_query"] = long_note
+    add_topic = add_topic_lines(cfg, query, per_source)
+    if add_topic:
+        result["meta"]["add_topic"] = add_topic
     if repeated:
         # Issue #74: only when a fold happened, so other output is unchanged. Each entry is one folded row.
         result["meta"]["repeated"] = len(repeated)
@@ -658,6 +661,17 @@ def long_query_note(cfg: dict, query: str, sources: list[str]) -> str:
             f"find little. Try 2 to 4 words.")
 
 
+def add_topic_lines(cfg: dict, query: str, per_source: dict) -> list[str]:
+    """One header line per asked source whose module says how to add a topic it hardly covers (`add_topic_note`,
+    issue #102: IdeaExchange). A failed or skipped source has none: its own note says what is wrong."""
+    lines = []
+    for mod in SOURCES.values():
+        info = per_source.get(mod.SOURCE)
+        if info and not info.get("skipped") and "error" not in info and hasattr(mod, "add_topic_note"):
+            lines.append(mod.add_topic_note(cfg, query, info["records"]))
+    return [line for line in lines if line]
+
+
 TREND_HEADING = "Trend (records per half-year inside the window, by posting date, else last activity):"
 
 
@@ -690,6 +704,8 @@ def format_md(result: dict) -> str:
     ]
     if m.get("long_query"):
         lines += [m["long_query"], ""]
+    for line in m.get("add_topic") or []:
+        lines += [line, ""]
     if intent_line(m):
         lines += [intent_line(m), ""]
     if m.get("trend"):
@@ -742,12 +758,13 @@ def format_compact(result: dict) -> str:
     """One line per row and no snippet, for a caller that pays for every character (a Claude session).
     `Label | source | score units | date | status | title | url`; `-` is a field the source did not give.
     A `## <heading> (<kind>, N of M rows)` line opens each kind's block (issue #67).
-    The header keeps the source line, the long-question note (issue #97), the trend lines, the note and the
-    attribution lines."""
+    The header keeps the source line, the long-question note (issue #97), the add-topic line (issue #102), the
+    trend lines, the note and the attribution lines."""
     m = result["meta"]
     lines = [f"Pain Point Finder: \"{m['query']}\"", source_line(m)]
     if m.get("long_query"):
         lines.append(m["long_query"])
+    lines += m.get("add_topic") or []
     if intent_line(m):
         lines.append(intent_line(m))
     if m.get("trend"):

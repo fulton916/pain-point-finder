@@ -25,5 +25,5 @@ Thumbs.db
 .DS_Store
 .claude/worktrees/
 
-# Saved IdeaExchange list pages (issue #102): Sean saves them by hand; the parser builds data/ideaexchange.csv
-data/ideaexchange_pages/
+# IdeaExchange list exports, if kept in the project (issue #102)
+ideaexchange-export-*.csv

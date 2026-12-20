@@ -391,6 +391,8 @@ For IdeaExchange, make a file `data/ideaexchange.csv` with these columns (the fi
 title,url,points,votes,status,posted_date,comments,substatus
 ```
 
+Two more columns are optional: `category`, and `votes_estimated` (`yes` when the votes are points / 10). You don't need to type ideas by hand: see "Add ideas with the Chrome extension" below.
+
 One idea per line. `votes` is the score: the vote count shown on the idea's own page (roughly 1 vote = 10 points; the site's count is not exactly points / 10). `status` is the main status the site shows (Open, In Development, Delivered, Archived); it drives the ranking through `scoring.status_weights`, where Delivered, Archived and Not Planned count a quarter. `substatus` is the site's second status line (Partial, Not Planned, Complete, Building, Submitted, Never, On Roadmap, Beta Testing); it is printed under the row and never changes the weight. The column may be left out of an older file. Leave a cell empty if the site does not show it.
 
 Search mode (`--sources ie`) reads this file directly on every search, so it works in a fresh clone with no extra step and an edit shows up on the next search. Sweep mode imports it for you (`python ppf.py sweep` runs the importer when the file exists). To import it by hand for sweep mode, run:
@@ -404,6 +406,33 @@ The `--since` window is not applied to IdeaExchange rows, and the result header 
 ```powershell
 python import_ideaexchange.py --sample
 ```
+
+### Add ideas with the Chrome extension
+
+The small extension in `extension/` saves the ideas on an open IdeaExchange list page to a CSV file. It works only on ideas.salesforce.com and only when you click Export. It never turns pages or opens ideas.
+
+Load it once:
+
+1. In Chrome, open `chrome://extensions`.
+2. Turn on **Developer mode** (top right).
+3. Click **Load unpacked** and pick the folder `D:\Projects\Pain_Point_Finder\extension`.
+4. Click the puzzle icon in the toolbar and pin **IdeaExchange list to CSV**.
+
+Export a page:
+
+1. Open https://ideas.salesforce.com/s/search, sort by **Points** and pick a category if you want one.
+2. Wait until the ideas show, click the extension, then click **Export**. The file `ideaexchange-export-<date>-<time>.csv` goes to your Downloads folder. Leave its name as it is.
+3. Go to the next page of the list and export again if you want more.
+
+The next search with `ie` reads the new files by itself. To keep the ideas for good, write them into `data/ideaexchange.csv`; after that you can delete the exports:
+
+```powershell
+python import_ideaexchange.py --merge
+```
+
+An idea is kept once, however often you export it. Your real vote counts stay; ideas from a list page get votes = points / 10, marked as estimated. Points change all year, so export again about every 4 months, or before a question that leans on them. If Chrome saves files somewhere else, change `ideaexchange.exports_dir` in `config.yaml`.
+
+When a search finds fewer than 3 ideas, its header prints a link to the site's search for your words. Open it, click Export, and search again.
 
 ### Rank everything
 
@@ -459,6 +488,7 @@ collect_reddit.py        Reddit collector and search source, via the Arctic Shif
 collect_bluesky.py       Bluesky collector and search source, via the public Bluesky API (no key)
 collect_youtube.py       YouTube comments collector and search source, via YouTube Data API v3 (free key)
 collect_appstore.py      App Store customer reviews collector and search source, via Apple's public iTunes Search API and review feed (no key)
+extension/               Chrome extension that exports an open IdeaExchange list page to CSV
 import_ideaexchange.py   IdeaExchange: local search straight from the CSV, and the CSV importer for sweep mode
 merge_and_score.py       dedupe, normalize, weight, label, write ranked.csv
 docs/skill/              the Claude skill: SKILL.md plus references/ (copy the folder to ~/.claude/skills/pain-point-finder/)

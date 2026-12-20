@@ -69,6 +69,7 @@ collect_reddit.py        Reddit via the Arctic Shift archive: sweep collector an
 collect_bluesky.py       Bluesky via the public AppView API: sweep collector and search(); no key
 collect_youtube.py       YouTube comments via YouTube Data API v3: sweep collector and search(); --check-key tests the key
 collect_appstore.py      App Store customer reviews via the iTunes Search API and review feed: sweep collector and search(); no key
+extension/               Chrome extension (issue #102): Sean exports an open IdeaExchange list page to CSV; never run it on the live site yourself
 import_ideaexchange.py   IdeaExchange: search() reads data/ideaexchange.csv directly (no import step); the importer writes the JSONL for sweep mode
 merge_and_score.py       dedupe, normalize, weight, label
 docs/sources.md          every source in full: endpoints, settings, rate limits, terms, rejected routes
@@ -95,7 +96,7 @@ A search source is a module with `SOURCE`, `KIND` (one of `common.KINDS`, issue 
 
 ## IdeaExchange CSV columns
 
-`title, url, points, votes, status, posted_date, comments, substatus`
+`title, url, points, votes, status, posted_date, comments, substatus, category, votes_estimated` (the last three optional; `votes_estimated` is `yes` when votes is points / 10, from a list export, issue #102)
 
 Note: 1 vote = 10 points on IdeaExchange. Use `votes` as the score. `status` is the site's main status (Open, In Development, Delivered, Archived) and drives `scoring.status_weights`; `substatus` (optional column) is the site's second status line (Partial, Not Planned, Complete, Building, Submitted, Never, On Roadmap, Beta Testing), written into the body so it prints under the row and never changes the weight.
 

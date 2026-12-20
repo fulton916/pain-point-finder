@@ -206,7 +206,7 @@ class RealCsvTests(unittest.TestCase):
             self.rows = list(reader)
 
     def test_header_is_the_documented_columns_plus_substatus(self):
-        self.assertEqual(self.fieldnames, ie.REQUIRED_COLUMNS + ie.OPTIONAL_COLUMNS)
+        self.assertEqual(self.fieldnames, (ie.REQUIRED_COLUMNS + ie.OPTIONAL_COLUMNS)[:len(self.fieldnames)])
 
     def test_still_thirty_rows_with_the_main_status_in_status(self):
         self.assertEqual(len(self.rows), 30)

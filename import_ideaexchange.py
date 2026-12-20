@@ -9,14 +9,19 @@ We do not scrape IdeaExchange. You make data/ideaexchange.csv yourself with thes
 
 1 vote = 10 points on IdeaExchange. `votes` is the score. If a row has points but no votes,
 votes is derived as points / 10 and the row is logged, so nothing is silently guessed.
+Optional columns from the Chrome extension's list exports (issue #102, extension/): `category`, and
+`votes_estimated` (yes when votes is points / 10, because the list page shows no vote count).
 `substatus` is optional (issue #31): the site's second status line (Partial, Not Planned, Complete,
 Building, Submitted, Never, On Roadmap, Beta Testing). It goes into the body so it prints under the
 row; only the main `status` drives scoring.status_weights.
 
-Search mode (`ppf.py search --sources ie`) reads the CSV directly on every search (issue #47).
+Search mode (`ppf.py search --sources ie`) reads the CSV directly on every search (issue #47), together with
+the extension's exports in ideaexchange.exports_dir. A search never writes the CSV; --merge does.
 This importer writes data/raw/ideaexchange.jsonl for sweep mode, which `ppf.py sweep` runs for you.
 
 Run:            python import_ideaexchange.py
+Merge the extension's exports into data/ideaexchange.csv (files are optional; default: exports_dir):
+                python import_ideaexchange.py --merge [export.csv ...]
 Test with the made-up sample (writes a separate file that is never ranked):
                 python import_ideaexchange.py --sample
 """
@@ -24,8 +29,11 @@ Test with the made-up sample (writes a separate file that is never ranked):
 from __future__ import annotations
 
 import csv
+import os
+import re
 import sys
 from pathlib import Path
+from urllib.parse import quote
 
 from common import (
     ROOT,
@@ -49,7 +57,12 @@ LOCAL = True
 MATCH_WORDS_SECTION = "ideaexchange"
 MATCH_WORDS_LABEL = "IdeaExchange"
 REQUIRED_COLUMNS = ["title", "url", "points", "votes", "status", "posted_date", "comments"]
-OPTIONAL_COLUMNS = ["substatus"]
+OPTIONAL_COLUMNS = ["substatus", "category", "votes_estimated"]
+# What the Chrome extension writes (extension/extract.js COLUMNS), and the files it makes.
+EXPORT_COLUMNS = ["title", "url", "points", "status", "substatus", "posted_date", "category"]
+EXPORT_GLOB = "ideaexchange-export-*.csv"
+POOL_SIZE = "48,803"  # ideas on the site, counted 2026-12-17 (docs/sources.md)
+IDEA_URL = re.compile(r"^https://ideas\.salesforce\.com/s/idea/([a-zA-Z0-9]{15,18})(?=[/?#]|$)")
 # Printed in the search header (issue #31): the CSV has a posted date only (2006 to 2016 for the
 # current rows), and voting on an open idea goes on for years, so the --since window is not applied.
 NOT_DATE_FILTERED = "IdeaExchange rows are not date-filtered (the CSV has posted dates only)."
@@ -81,6 +94,9 @@ def search(session, cfg: dict, query: str, since, **options) -> list[dict]:
     if topic and len(words) < len(query.split()):
         log.info("ideaexchange: skipped the topic word %r (every idea in the CSV is about it)", topic)
     records = [r for r in all_records if all(w in (r.get("title") or "").lower() for w in words)]
+    estimated = sum(1 for r in records if ESTIMATED_NOTE in r["body"])
+    if estimated and options.get("info") is not None:
+        options["info"].append(f"IdeaExchange votes are estimated (points / 10) for {estimated} of {len(records)} ideas.")
     log.info("ideaexchange %r: %d records (local CSV)", query, len(records))
     return records
 
@@ -93,12 +109,117 @@ def load(cfg: dict) -> tuple[list[dict], str]:
     if not path.exists():
         return [], not_found(rel)
     try:
-        return read_csv(path), ""
+        rows = read_rows(path)
+        for export in export_files(cfg):
+            try:
+                rows = merge_rows(rows, read_export(export))[0]
+            except (ValueError, OSError, csv.Error) as e:
+                log.warning("ideaexchange: export %s left out (%s)", export.name, e)
+        return to_records(rows, path.name), ""
     except ValueError as e:  # a required column is missing
         return [], f"ideaexchange skipped: {e}"
     except (OSError, csv.Error) as e:
         # A hand-edited file: open in Excel (locked on Windows) or damaged. The other sources still answer.
         return [], f"ideaexchange skipped: could not read {rel} ({type(e).__name__}: {e})."
+
+
+def add_topic_note(cfg: dict, query: str, matches: int) -> str:
+    """The header line that says how to add a topic the saved ideas hardly cover (issue #102), or "" at or above
+    ideaexchange.add_topic_below matches. The tool never opens the link: Sean does, in his own browser."""
+    if matches >= int((cfg.get("ideaexchange") or {}).get("add_topic_below", 3)):
+        return ""
+    topic = str(cfg.get("topic") or "").strip().lower()
+    words = " ".join(w for w in query.split() if w.lower() != topic)
+    records, why = load(cfg)
+    if why or not words:
+        return ""
+    link = f"https://ideas.salesforce.com/s/search#q={quote(words, safe='')}&t=All&sort=relevancy"
+    return (f"ideaexchange: {matches} {'match' if matches == 1 else 'matches'} in {len(records)} saved ideas "
+            f"(of about {POOL_SIZE}). To add this topic, open {link} in your browser, click Export in the "
+            f"IdeaExchange extension, and search again.")
+
+
+def export_files(cfg: dict) -> list[Path]:
+    """The extension's exports in ideaexchange.exports_dir, oldest first (the name holds the date and time).
+    No setting, or no such folder: none."""
+    folder = (cfg.get("ideaexchange") or {}).get("exports_dir")
+    if not folder:
+        return []
+    return sorted((ROOT / Path(os.path.expanduser(folder))).glob(EXPORT_GLOB), key=lambda p: p.name)
+
+
+def read_export(path: Path) -> list[dict[str, str]]:
+    """The rows of one extension export. Raises ValueError when it is not one. A row whose link is not an idea
+    on ideas.salesforce.com, or that has no title, is logged and left out."""
+    with open(path, encoding="utf-8-sig", newline="") as f:
+        reader = csv.DictReader(f)
+        if list(reader.fieldnames or []) != EXPORT_COLUMNS:
+            raise ValueError(f"not an export of the extension; expected the columns {EXPORT_COLUMNS}")
+        rows = []
+        for line_no, raw in enumerate(reader, start=2):
+            # The extension puts ' before =, +, - or @, so Excel does not run a title as a formula.
+            row = {c: re.sub(r"^'(?=[=+\-@])", "", (raw.get(c) or "").strip()) for c in EXPORT_COLUMNS}
+            if not row["title"] or not IDEA_URL.match(row["url"]):
+                log.warning("%s line %d left out: no title, or not an idea link", path.name, line_no)
+                continue
+            rows.append(row)
+    return rows
+
+
+def idea_key(url: str) -> str:
+    """The idea's id, whatever follows it in the link; the link itself when it holds no id. Salesforce ids are
+    18 characters, of which the first 15 name the record."""
+    m = IDEA_URL.match((url or "").strip())
+    return m.group(1)[:15] if m else (url or "").strip()
+
+
+def merge_rows(rows: list[dict], exported: list[dict]) -> tuple[list[dict], int, int]:
+    """CSV rows plus one export's rows: (rows, added, updated). One row per idea. A real vote count is never
+    replaced; a new row, or one whose votes were an estimate, gets points / 10 and votes_estimated = yes.
+    Points, status, sub-status and category follow the export, the newer reading; an empty cell changes nothing."""
+    merged = [dict(r) for r in rows]
+    by_key = {idea_key(r.get("url", "")): r for r in merged}
+    added = updated = 0
+    for new in exported:
+        row = by_key.get(idea_key(new["url"]))
+        if row is None:
+            row = {"url": new["url"], "title": new["title"], "posted_date": new["posted_date"]}
+            by_key[idea_key(new["url"])] = row
+            merged.append(row)
+            added += 1
+        else:
+            updated += 1
+        for c in ("points", "status", "substatus", "category"):
+            if new[c]:
+                row[c] = new[c]
+        if not row.get("posted_date"):
+            row["posted_date"] = new["posted_date"]
+        points = to_int(row.get("points", ""))
+        if points != "" and (not row.get("votes") or row.get("votes_estimated")):
+            row["votes"], row["votes_estimated"] = str(points // 10), "yes"
+    return merged, added, updated
+
+
+def merge_exports(csv_path: Path, files: list[Path]) -> int:
+    """`--merge`: write the exports into the CSV, most points first. Every file is read before anything is
+    written, and the CSV is replaced in one step, so a bad file leaves it as it was."""
+    rows = read_rows(csv_path) if csv_path.exists() else []
+    for path in files:
+        try:
+            exported = read_export(path)
+        except (ValueError, OSError, csv.Error) as e:
+            raise SystemExit(f"{path}: {e}. Nothing was written.")
+        rows, added, updated = merge_rows(rows, exported)
+        print(f"{path.name}: {len(exported)} ideas, {added} new, {updated} already there")
+    rows.sort(key=lambda r: (-(to_int(r.get("points", "")) or 0), r.get("url", "")))
+    tmp = csv_path.with_name(csv_path.name + ".tmp")
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, REQUIRED_COLUMNS + OPTIONAL_COLUMNS, restval="", extrasaction="ignore", lineterminator="\n")
+        w.writeheader()
+        w.writerows(rows)
+    os.replace(tmp, csv_path)
+    print(f"{csv_path.name}: {len(rows)} of about {POOL_SIZE} ideas")
+    return len(rows)
 
 
 def not_found(rel: str) -> str:
@@ -124,6 +245,9 @@ def to_int(value: str) -> int | str:
         return ""
 
 
+ESTIMATED_NOTE = "votes estimated (points / 10)"
+
+
 def row_to_record(row: dict[str, str], fetched_at: str, line_no: int) -> dict:
     votes = to_int(row.get("votes", ""))
     points = to_int(row.get("points", ""))
@@ -137,6 +261,11 @@ def row_to_record(row: dict[str, str], fetched_at: str, line_no: int) -> dict:
     if substatus:
         # Shown under the row (ppf.py prints the body as the snippet); the weight comes from `status` only.
         body = f"{body}; sub-status: {substatus}" if body else f"sub-status: {substatus}"
+    category = (row.get("category") or "").strip()
+    if category:
+        body = f"{body}; category: {category}" if body else f"category: {category}"
+    if (row.get("votes_estimated") or "").strip():
+        body = f"{body}; {ESTIMATED_NOTE}" if body else ESTIMATED_NOTE
     return make_record(
         source=SOURCE,
         url=(row.get("url") or "").strip(),
@@ -155,24 +284,33 @@ def row_to_record(row: dict[str, str], fetched_at: str, line_no: int) -> dict:
 def read_csv(csv_path: Path) -> list[dict]:
     """Every valid row of the CSV as a record, highest votes first. Raises ValueError when a required
     column is missing; a bad row is logged and skipped."""
-    fetched_at = now_iso()
-    records = []
-    bad = 0
+    return to_records(read_rows(csv_path), csv_path.name)
+
+
+def read_rows(csv_path: Path) -> list[dict]:
+    """The CSV's rows as they are written. Raises ValueError when a required column is missing."""
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         missing = [c for c in REQUIRED_COLUMNS if c not in (reader.fieldnames or [])]
         if missing:
             raise ValueError(f"{csv_path.name} is missing columns: {missing}. Expected: {REQUIRED_COLUMNS}")
-        for line_no, row in enumerate(reader, start=2):
-            rec = row_to_record(row, fetched_at, line_no)
-            problems = validate_record(rec)
-            if problems:
-                bad += 1
-                log.warning("line %d skipped: %s", line_no, problems)
-                continue
-            records.append(rec)
+        return list(reader)
+
+
+def to_records(rows: list[dict], name: str) -> list[dict]:
+    fetched_at = now_iso()
+    records = []
+    bad = 0
+    for line_no, row in enumerate(rows, start=2):
+        rec = row_to_record(row, fetched_at, line_no)
+        problems = validate_record(rec)
+        if problems:
+            bad += 1
+            log.warning("line %d skipped: %s", line_no, problems)
+            continue
+        records.append(rec)
     if bad:
-        log.info("%s: %d rows skipped", csv_path.name, bad)
+        log.info("%s: %d rows skipped", name, bad)
     records.sort(key=lambda r: (-(r["score"] if r["score"] != "" else -1), r["url"]))
     return records
 
@@ -193,6 +331,13 @@ def main(argv: list[str]) -> int:
     cfg = load_config()
     ie = cfg["ideaexchange"]
     raw_dir = cfg["paths"]["raw_dir"]
+    if "--merge" in argv:
+        files = [Path(a) for a in argv if a != "--merge"] or export_files(cfg)
+        if not files:
+            print(f"No {EXPORT_GLOB} in {ie.get('exports_dir')}. Export a list page first (see README).")
+            return 1
+        merge_exports(ROOT / ie["csv_path"], files)
+        return 0
     if "--sample" in argv:
         log.warning("SAMPLE MODE: importing made-up rows to a file that merge_and_score.py never reads")
         csv_path = ROOT / ie["sample_csv_path"]

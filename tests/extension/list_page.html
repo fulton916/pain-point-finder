@@ -1,0 +1,32 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Sean R Fulton. All rights reserved. No permission is granted to use, copy, modify,
+     or distribute this software without written permission. -->
+<!-- A made-up list page, not a copy of the real site: the ideas, ids and numbers are invented. -->
+<html lang="en"><head><meta charset="utf-8"><title>Ideas</title></head><body>
+<nav><a href="/s/idea/a0BMADEUP000099AAA/featured">Featured idea of the week</a></nav>
+<main><label>Category <select><option>Platform - Lists</option></select></label><p>Showing results 1-5</p><div id="list"></div></main>
+<script>
+const ideas = [
+  ["a0BMADEUP000001AAA", "Made-up: sort the sock drawer, \"by color\"", "Platform - Lists", "Nov 16, 2006", "125,570", "Delivered", "Partial"],
+  ["a0BMADEUP000002AAA", "=Made-up title that starts like a formula", "Sales - Teapots", "3/5/2015", "980", "In Development", "Building"],
+  ["a0BMADEUP000003AAA", "Über-long made-up title " + "with many words ".repeat(20).trim(), "Service - Umbrellas", "January 8, 2009", "40", "Open", "Submitted"],
+  ["a0BMADEUP000004AAA", "Made-up idea with no date or sub-status", "Tableau & Analytics - Kites", "", "7", "Archived", ""],
+  ["a0BMADEUP000005AAA", "Made-up idea with no category", "", "2 Feb 2020", "0", "Open", "Not Planned"],
+];
+customElements.define("made-up-row", class extends HTMLElement {
+  connectedCallback() {
+    const [id, title, category, date, points, status, sub] = this.idea;
+    const root = this.attachShadow({ mode: "open" });
+    const add = (tag, text, to = root) => { const e = document.createElement(tag); e.textContent = text; to.append(e); return e; };
+    add("h3", "").append(Object.assign(document.createElement("a"), { href: `/s/idea/${id}/slug?x=1`, textContent: title }));
+    if (category) add("span", category);
+    add("p", "I have 12 points to make - Open the drawer. It was Delivered late on 1/1/2001, said 50 people.");
+    if (date) add("time", date);
+    const box = add("div", "");
+    add("b", points, box); add("span", "Points", box);
+    add("span", status); if (sub) add("span", sub);
+    add("a", "Read more").href = `/s/idea/${id}`;
+  }
+});
+for (const idea of ideas) { const row = document.createElement("made-up-row"); row.idea = idea; document.getElementById("list").append(row); }
+</script></body></html>
