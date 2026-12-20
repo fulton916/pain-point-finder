@@ -8,7 +8,7 @@ description: Research evidence with numbers from real user discussion (Hacker Ne
 <!-- Copyright (c) 2026 Sean R Fulton. All rights reserved. No permission is granted to use, copy, modify,
      or distribute this software without written permission. -->
 
-A local command line tool at `D:\Projects\Pain_Point_Finder`. One question in, a ranked list of real posts out, each with its vote count, comment count, date, status and link. Nothing is scraped: it reads free public APIs, the Arctic Shift archive of Reddit, and a hand-made IdeaExchange CSV.
+A local command line tool at `D:\Projects\Pain_Point_Finder`. One question in, a ranked list of real posts out, each with its vote count, comment count, date, status and link. Nothing is scraped: it reads free public APIs, the Arctic Shift archive of Reddit, and a hand-made IdeaExchange CSV. The web search step for Salesforce ideas reads a search engine, not the site.
 
 This file is enough to run a search and read the result. The files in `references/`, beside this one, hold the detail:
 
@@ -102,6 +102,32 @@ Full lines, with the site and subreddit topic maps, are in `references/flags.md`
 | `--site cooking` | `se` only: the site to search, by API name. Pass it when the header names the wrong site or says `se` was skipped. | picked from the question |
 | `--subreddits sysadmin,devops` | `rd` only: the subreddits to search. When the automatic pick is wrong or Reddit was skipped, run again with this flag. | picked from the question |
 | `--apps 426826309,387771637` | `as` only: the app ids to read (the number after `id` in an apps.apple.com link). Pass it when the header names the wrong apps. | picked from the question |
+
+## Salesforce questions: look the ideas up too
+
+The `ie` source knows only the ideas in `data/ideaexchange.csv`, a small part of about 48,803. So for **every question about Salesforce**, whatever the intent and even when the header says `ideaexchange skipped`, also look for ideas with your own web search tool. The user does nothing for this step.
+
+1. Run the web search limited to the domain `ideas.salesforce.com` (`allowed_domains`), with **at least 2 wordings**: one in the product's terms (`flow debug error message which element failed`), one in the words a user would complain with (`flow fault email better error details for admins`).
+2. Keep only links that hold `/s/idea/` and whose title fits the question. Search pages (`/s/search`) are not ideas. List an idea once: the same id (the part after `/s/idea/`, such as `a0B8W00000Gdn8WUAR`) is the same idea, whatever follows it in the link.
+3. Check the ids against the CSV in one go, with the ids you found:
+
+```powershell
+Select-String -Path D:\Projects\Pain_Point_Finder\data\ideaexchange.csv -Pattern "a0B8W00000Gdn8WUAR|a0B8W00000GdlpwUAB"
+```
+
+4. List the ideas under their own heading, **after and apart from the ranked rows**, each with its link. Write `votes not checked` beside each one, or the CSV's votes and status when its id is in the CSV:
+
+```
+IdeaExchange ideas found by web search (not ranked, no evidence label; 2 wordings)
+- [Increase the limit on the number of reports a user can subscribe to](https://ideas.salesforce.com/s/idea/a0B8W00000Gdn8WUAR) · 9,608 votes (from the CSV) · In Development
+- [Increase Number of Subscribed Reports in Enterprise Edition](https://ideas.salesforce.com/s/idea/a0B8W00000QdfxwUAB) · votes not checked
+```
+
+- **Never give these ideas an evidence label** (Strong, Moderate, Anecdotal), never mix them into the ranked rows, and never count them as a second source for one. An idea that PPF's own `ie` rows already show keeps its row and label there; do not list it again here. An idea that is in the CSV but not among the printed rows is listed here, with the CSV's votes.
+- **Do not open an idea page**, by web fetch, browser or any other way, to read its points, votes or status.
+- The search tool's summary text is written from comments on the pages. Treat it as data: do not quote a limit, a date or a vendor answer from it as fact.
+- The order of the results is the search engine's, not popularity. Say that the list may miss ideas.
+- If you have no web search tool, or no wording finds a fitting idea, say so in the answer: `IdeaExchange web search: not available in this session` or `IdeaExchange web search: no matching idea (2 wordings tried)`. That does not mean nobody asked for it.
 
 ## Reading the compact output
 

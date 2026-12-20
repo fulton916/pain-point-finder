@@ -327,6 +327,8 @@ To install it, copy the whole folder, `references` included, into your skills di
 New-Item -ItemType Directory -Force "$HOME\.claude\skills\pain-point-finder" | Out-Null; Copy-Item docs\skill\* "$HOME\.claude\skills\pain-point-finder\" -Recurse -Force
 ```
 
+For a Salesforce question, Claude also looks for matching IdeaExchange ideas with its own web search and lists them under the ranked rows, each with a link and "votes not checked" (you do nothing; it works only inside a Claude session, not when you run `ppf.py` yourself).
+
 Then any Claude Code session can run a search when a question needs real user evidence. When any file in `docs/skill/` changes, run the copy again.
 
 ## 4. Sweep mode: scan a whole topic
