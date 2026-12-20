@@ -109,7 +109,7 @@ class DoctorBase(unittest.TestCase):
         """ppf.main(['doctor', ...]) with the given environment and a fake internet. Returns (rc, stdout, session)."""
         session = FakeSession(routes, rendezvous)
         out = io.StringIO()
-        with mock.patch.dict("os.environ", ALL_KEYS if env is None else env, clear=True), \
+        with mock.patch.dict("os.environ", {**(ALL_KEYS if env is None else env), "PPF_IE_EXPORTS_DIR": ""}, clear=True), \
              mock.patch.object(doctor.requests, "Session", return_value=session), \
              mock.patch.object(ppf, "Store", side_effect=AssertionError("doctor must not open the store")), \
              redirect_stdout(out):

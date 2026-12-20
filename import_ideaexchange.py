@@ -141,8 +141,9 @@ def add_topic_note(cfg: dict, query: str, matches: int) -> str:
 
 def export_files(cfg: dict) -> list[Path]:
     """The extension's exports in ideaexchange.exports_dir, oldest first (the name holds the date and time).
-    No setting, or no such folder: none."""
-    folder = (cfg.get("ideaexchange") or {}).get("exports_dir")
+    No setting, or no such folder: none. The environment variable PPF_IE_EXPORTS_DIR replaces the setting (the
+    tests set it empty, so they never read Sean's real exports)."""
+    folder = os.environ.get("PPF_IE_EXPORTS_DIR", (cfg.get("ideaexchange") or {}).get("exports_dir"))
     if not folder:
         return []
     return sorted((ROOT / Path(os.path.expanduser(folder))).glob(EXPORT_GLOB), key=lambda p: p.name)

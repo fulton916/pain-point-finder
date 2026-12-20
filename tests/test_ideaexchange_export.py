@@ -44,6 +44,10 @@ class Folder(unittest.TestCase):
         self.csv = self.dir / "ideaexchange.csv"
         self.cfg = {"topic": "Salesforce", "ideaexchange": {"csv_path": str(self.csv), "exports_dir": str(self.dir),
                                                              "add_topic_below": 3}}
+        env = mock.patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop("PPF_IE_EXPORTS_DIR", None)
         self.write(self.csv, ie.REQUIRED_COLUMNS + ["substatus"], [REAL])
 
     def write(self, path, header, rows):

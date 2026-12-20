@@ -422,7 +422,7 @@ Export a page:
 
 1. Open https://ideas.salesforce.com/s/search, sort by **Points** and pick a category if you want one.
 2. Wait until the ideas show, click the extension, then click **Export**. The file `ideaexchange-export-<date>-<time>.csv` goes to your Downloads folder. Leave its name as it is.
-3. Go to the next page of the list and export again if you want more.
+3. For more ideas, click **Show more** on the page first: it adds 50 to the same list, and one export saves everything shown.
 
 The next search with `ie` reads the new files by itself. To keep the ideas for good, write them into `data/ideaexchange.csv`; after that you can delete the exports:
 

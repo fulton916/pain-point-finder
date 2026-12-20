@@ -9,6 +9,7 @@ written and no data/raw folder is made in the repo.  Run:  python -m unittest -v
 from __future__ import annotations
 
 import csv
+import os
 import io
 import json
 import shutil
@@ -21,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
 
+os.environ["PPF_IE_EXPORTS_DIR"] = ""  # never read the real exports on this machine (issue #102)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import common  # noqa: E402
