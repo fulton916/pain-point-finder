@@ -169,7 +169,8 @@ class ExtensionTests(unittest.TestCase):
 
     def test_code_makes_no_request_and_the_columns_match_the_import(self):
         code = "".join((ROOT / "extension" / f).read_text(encoding="utf-8") for f in ("extract.js", "popup.js"))
-        for call in ("fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "window.open", "location.href", "tabs.create", "tabs.update"):
+        for call in ("fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "window.open", "location.href", "tabs.create",
+                     "tabs.update", "/s/sfsites/", "aura"):
             self.assertNotIn(call, code)
         self.assertIn(f"const COLUMNS = {json.dumps(ie.EXPORT_COLUMNS)};", code)
 
@@ -199,7 +200,9 @@ class ExtensionTests(unittest.TestCase):
                                  capture_output=True, text=True, encoding="utf-8", timeout=120)
             self.assertEqual(run.returncode, 0, run.stderr)
             got = json.loads(run.stdout)
-            rows = ie.read_export(Path(got["file"]))
+            rows = ie.read_export(Path(got["shown"]["path"]))
+            seven = ie.read_export(Path(got["seven"]["path"]))
+            all_twenty = ie.read_export(Path(got["tooMany"]["path"]))
         self.assertEqual([(r["url"][-4], r["points"], r["status"], r["substatus"], r["posted_date"], r["category"]) for r in rows], [
             ("1", "125570", "Delivered", "Partial", "2006-11-16", "Platform - Lists"),
             ("2", "980", "In Development", "Building", "2015-03-05", "Sales - Teapots"),
@@ -208,12 +211,22 @@ class ExtensionTests(unittest.TestCase):
             ("5", "0", "Open", "Not Planned", "2020-02-02", "")])
         self.assertEqual(rows[0]["title"], 'Made-up: sort the sock drawer, "by color"')
         self.assertEqual(rows[1]["title"], "=Made-up title that starts like a formula")
-        self.assertRegex(got["name"], r"^ideaexchange-export-\d{4}-\d\d-\d\d-\d{6}\.csv$")
-        self.assertTrue(got["pageUnchanged"])
-        self.assertIn("Saved 5 ideas", got["second"])
+        self.assertRegex(got["shown"]["name"], r"^ideaexchange-export-\d{4}-\d\d-\d\d-\d{6}\.csv$")
+        self.assertTrue(got["pageUnchanged"], "an export of the ideas shown changed the page")
+        # A number: "Show more" is clicked until the list holds it, then exactly that many are saved, in page order.
+        self.assertEqual([r["url"][-9:-3] for r in seven], [f"{n:06d}" for n in range(1, 8)])
+        self.assertEqual(got["clicksForSeven"], 10, "more than one Show more click for 7 ideas")
+        self.assertEqual(len(all_twenty), 20)
+        self.assertIn("The list ended at 20 ideas, fewer than 40.", got["tooMany"]["message"])
+        self.assertIn("Loading: 10 ideas of 40", got["progress"])
+        self.assertIn("Stopped at 10 ideas.", got["stopped"]["message"])
+        self.assertIn("whole number", got["badNumber"])
         self.assertIn("not an IdeaExchange list page", got["otherSite"])
+        self.assertTrue(got["otherSiteDisabled"])
         self.assertIn("No ideas found", got["empty"])
-
+        for state, summary in got["ui"].items():
+            with self.subTest(popup=state):
+                self.assertEqual({k: v for k, v in summary.items() if v and k != "contrastSkippedDisabled"}, {})
 
 if __name__ == "__main__":
     unittest.main()

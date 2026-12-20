@@ -1,14 +1,19 @@
 // Copyright (c) 2026 Sean R Fulton. All rights reserved. No permission is granted to use, copy, modify,
 // or distribute this software without written permission.
 
-// Reads the ideas already shown on the open IdeaExchange list page (issue #102). popup.js injects it on Sean's
-// click. It sends nothing, opens nothing and changes nothing on the page. A value it can't read stays empty.
+// Reads the ideas shown on the open IdeaExchange list page (issue #102). popup.js injects it on Sean's click.
+// Asked for more ideas than the page shows, it clicks the page's own "Show more" button, one click every
+// SHOW_MORE_DELAY_MS, until the list holds that many (Sean's decision, 2026-12-20). It never opens an idea or
+// calls the site's search itself, and it stops at once on Stop. A value it can't read stays empty.
 // `var`, not `const`: a second click runs this file again in the same page.
 var ideaExport = (() => {
   const COLUMNS = ["title", "url", "points", "status", "substatus", "posted_date", "category"];
   const STATUSES = ["Open", "In Development", "Delivered", "Archived"];
   const SUBSTATUSES = ["Partial", "Not Planned", "Complete", "Building", "Submitted", "Never", "On Roadmap", "Beta Testing"];
   const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  const SHOW_MORE_DELAY_MS = 3000; // a person's pace, between one click's new rows and the next click
+  const WAIT_FOR_ROWS_MS = 20000; // no new ideas this long after a click: the list has ended
+  const MAX_IDEAS = 5000;
   const IDEA_LINK = /\/s\/idea\/([a-zA-Z0-9]{15,18})(?=[/?#]|$)/;
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
   const known = (list, s) => list.find((v) => v.toLowerCase() === s.toLowerCase()) || "";
@@ -122,9 +127,75 @@ var ideaExport = (() => {
     return `\ufeff${[COLUMNS, ...rows.map((r) => COLUMNS.map((c) => r[c]))].map((r) => r.map(cell).join(",")).join("\r\n")}\r\n`;
   }
 
-  return { COLUMNS, parseDate, parseRow, extractPage, toCsv };
+  function showMoreButton(doc) {
+    let found = null;
+    walk(doc.body, (n) => {
+      if (!found && n.nodeType === 1 && (n.localName === "button" || n.getAttribute("role") === "button")
+          && /^(show|load|view) more$/i.test(clean(n.textContent)) && !n.disabled) found = n;
+    });
+    return found;
+  }
+
+  function stamp(now) {
+    const p = (n) => String(n).padStart(2, "0");
+    return `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
+  }
+
+  function download(doc, name, csv) {
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const a = Object.assign(doc.createElement("a"), { href: url, download: name });
+    doc.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+
+  // The job lives on the page, not in the popup, so it keeps going when the popup closes. The popup reads
+  // `job` to show progress. `want` is how many ideas to export; empty means the ones already shown.
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const job = globalThis.__ideaExportJob || (globalThis.__ideaExportJob = { running: false });
+
+  async function run(doc, want) {
+    if (job.running) return job;
+    Object.assign(job, { running: true, stop: false, want, loaded: 0, done: "", file: "", rows: 0, missing: {}, first: "" });
+    try {
+      let page = extractPage(doc);
+      while (want && page.rows.length < want && !job.stop) {
+        job.loaded = page.rows.length;
+        const button = showMoreButton(doc);
+        if (!button) { job.done = "end"; break; }
+        button.click();
+        const before = page.rows.length;
+        const until = Date.now() + WAIT_FOR_ROWS_MS;
+        while (page.rows.length === before && Date.now() < until && !job.stop) {
+          await sleep(500);
+          page = extractPage(doc);
+        }
+        if (page.rows.length === before) { job.done = job.stop ? "stopped" : "end"; break; }
+        job.loaded = page.rows.length;
+        if (page.rows.length < want) await sleep(SHOW_MORE_DELAY_MS);
+      }
+      if (job.stop) job.done = "stopped";
+      const rows = want ? page.rows.slice(0, want) : page.rows;
+      job.loaded = page.rows.length;
+      if (!rows.length) { job.done = "none"; return job; }
+      job.file = `ideaexchange-export-${stamp(new Date())}.csv`;
+      download(doc, job.file, toCsv(rows));
+      const missing = {};
+      for (const c of COLUMNS) { const n = rows.filter((r) => !r[c]).length; if (n) missing[c] = n; }
+      Object.assign(job, { rows: rows.length, missing, first: rows[0].title, done: job.done || "saved" });
+      return job;
+    } catch (e) {
+      job.done = `error: ${e.message}`;
+      return job;
+    } finally {
+      job.running = false;
+    }
+  }
+
+  return { COLUMNS, MAX_IDEAS, parseDate, parseRow, extractPage, toCsv, run, job };
 })();
 
 if (typeof module !== "undefined") module.exports = ideaExport;
-// The last value is what chrome.scripting.executeScript hands back to popup.js.
-typeof document === "undefined" || !document.body || location.protocol === "chrome-extension:" ? null : ideaExport.extractPage(document);
+// popup.js calls ideaExport.run() and reads ideaExport.job; loading the file does nothing else.
+undefined;

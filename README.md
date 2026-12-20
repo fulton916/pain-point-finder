@@ -409,7 +409,7 @@ python import_ideaexchange.py --sample
 
 ### Add ideas with the Chrome extension
 
-The small extension in `extension/` saves the ideas on an open IdeaExchange list page to a CSV file. It works only on ideas.salesforce.com and only when you click Export. It never turns pages or opens ideas.
+The small extension in `extension/` saves the ideas on an open IdeaExchange list page to a CSV file. It works only on ideas.salesforce.com and only when you click Export. Type how many ideas you want (any whole number up to 5,000) and it clicks the page's **Show more** button for you, one click every 3 seconds, until the list holds that many. It never opens an idea or searches the site by itself.
 
 Load it once:
 
@@ -421,8 +421,12 @@ Load it once:
 Export a page:
 
 1. Open https://ideas.salesforce.com/s/search, sort by **Points** and pick a category if you want one.
-2. Wait until the ideas show, click the extension, then click **Export**. The file `ideaexchange-export-<date>-<time>.csv` goes to your Downloads folder. Leave its name as it is.
-3. For more ideas, click **Show more** on the page first: it adds 50 to the same list, and one export saves everything shown.
+2. Wait until the ideas show, then click the extension.
+3. Type how many ideas you want, for example `155`, or leave the box empty for the ones on screen. Click **Export**.
+4. Wait while it loads (about 5 seconds per 50 ideas). You can close the popup: the file still saves. **Stop and save what is loaded** ends early. If the list runs out first, it saves what there is and says so.
+5. The file `ideaexchange-export-<date>-<time>.csv` goes to your Downloads folder. Leave its name as it is.
+
+After you change the extension's files, open `chrome://extensions` and click its reload arrow.
 
 The next search with `ie` reads the new files by itself. To keep the ideas for good, write them into `data/ideaexchange.csv`; after that you can delete the exports:
 

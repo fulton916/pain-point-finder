@@ -28,5 +28,18 @@ customElements.define("made-up-row", class extends HTMLElement {
     add("a", "Read more").href = `/s/idea/${id}`;
   }
 });
-for (const idea of ideas) { const row = document.createElement("made-up-row"); row.idea = idea; document.getElementById("list").append(row); }
+const show = (idea) => { const row = document.createElement("made-up-row"); row.idea = idea; document.getElementById("list").append(row); };
+ideas.forEach(show);
+// "Show more" adds 5 made-up ideas after a short wait, 3 times, then goes away (the end of the list).
+let more = 0;
+const button = Object.assign(document.createElement("button"), { textContent: "Show more" });
+button.addEventListener("click", () => setTimeout(() => {
+  for (let i = 1; i <= 5; i += 1) {
+    const n = 5 + more * 5 + i;
+    show([`a0BMADEUP${String(n).padStart(6, "0")}AAA`, `Made-up idea number ${n}`, "Platform - Lists", "Jan 2, 2020", String(100 - n), "Open", "Submitted"]);
+  }
+  more += 1;
+  if (more === 3) button.remove();
+}, 300));
+document.querySelector("main").append(button);
 </script></body></html>
