@@ -520,7 +520,7 @@ ideaexchange:
   match_words: [salesforce, sfdc, apex, soql, lwc, trailhead]
   # Where Chrome saves the extension's exports (issue #102, extension/). Every search reads the
   # ideaexchange-export-*.csv files there next to the CSV; `python import_ideaexchange.py --merge` writes them in.
-  exports_dir: ~/Downloads
+  exports_dir: D:/Downloads
   # Fewer matches than this: the header says which list page to export to add the topic.
   add_topic_below: 3
 
