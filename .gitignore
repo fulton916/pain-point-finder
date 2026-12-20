@@ -27,3 +27,6 @@ Thumbs.db
 
 # IdeaExchange list exports, if kept in the project (issue #102)
 ideaexchange-export-*.csv
+# The full IdeaExchange list, kept on this PC only (issue #102): the repo is public
+data/ideaexchange_local.csv
+data/ideaexchange_local.csv.tmp

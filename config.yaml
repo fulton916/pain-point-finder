@@ -521,6 +521,11 @@ ideaexchange:
   # Where Chrome saves the extension's exports (issue #102, extension/). Every search reads the
   # ideaexchange-export-*.csv files there next to the CSV; `python import_ideaexchange.py --merge` writes them in.
   exports_dir: D:/Downloads
+  # The full list (issue #102, Sean 2026-12-20): every exported idea, written by --merge, kept on this PC only
+  # (gitignored: the repo is public). Searches read it instead of csv_path when it exists; csv_path stays the
+  # committed starter rows for tests and fresh clones. Every search header says how many ideas it searched,
+  # with a warning when this file is missing.
+  local_csv_path: data/ideaexchange_local.csv
   # Fewer matches than this: the header says which list page to export to add the topic.
   add_topic_below: 3
 
@@ -639,6 +644,8 @@ scoring:
     Not Planned: 0.25  # IdeaExchange idea Salesforce declined. In the current CSV it appears only as a
                        # sub-status (main status Open), which is printed but never weighted; this entry
                        # applies when a CSV carries it as the main status (issue #31)
+    Partial: 0.5       # IdeaExchange idea Delivered with sub-status Partial: only part of it shipped (Sean,
+                       # 2026-12-20, issue #102). Search mode only; it can still reach Strong (OPEN_STATUSES)
     answered: 0.5      # Stack Exchange question the API marks is_answered
   # Rows whose title matches any of these regular expressions are removed before dedupe,
   # in both modes. Matched anywhere in the title, ignoring case. Every drop is written to

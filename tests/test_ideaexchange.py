@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 os.environ["PPF_IE_EXPORTS_DIR"] = ""  # never read the real exports on this machine (issue #102)
+os.environ["PPF_IE_LOCAL_CSV"] = ""  # nor the full list kept on this machine (issue #102)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import import_ideaexchange as ie  # noqa: E402
@@ -65,7 +66,8 @@ class SearchTests(unittest.TestCase):
     def test_info_sentence_says_rows_are_not_date_filtered(self):
         info: list[str] = []
         ie.search(None, self.cfg, "reports", SINCE_2024, info=info, notes=[])
-        self.assertEqual(info, ["IdeaExchange rows are not date-filtered (the CSV has posted dates only)."])
+        self.assertEqual(info[1:], ["IdeaExchange rows are not date-filtered (the CSV has posted dates only)."])
+        self.assertRegex(info[0], r"^IdeaExchange: searched \d+ of about 48,803 ideas\.$")
 
     def test_topic_word_is_skipped_so_salesforce_reports_means_reports(self):
         rows = ie.search(None, self.cfg, "salesforce reports", SINCE_2024)

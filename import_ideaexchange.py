@@ -20,7 +20,9 @@ the extension's exports in ideaexchange.exports_dir. A search never writes the C
 This importer writes data/raw/ideaexchange.jsonl for sweep mode, which `ppf.py sweep` runs for you.
 
 Run:            python import_ideaexchange.py
-Merge the extension's exports into data/ideaexchange.csv (files are optional; default: exports_dir):
+Merge the extension's exports into the full list, ideaexchange.local_csv_path (data/ideaexchange_local.csv,
+kept on this PC only, never committed; the first merge starts it from data/ideaexchange.csv, the starter rows
+with real votes). Files are optional; default: exports_dir. Searches use the full list when it exists:
                 python import_ideaexchange.py --merge [export.csv ...]
 Test with the made-up sample (writes a separate file that is never ranked):
                 python import_ideaexchange.py --sample
@@ -66,6 +68,28 @@ IDEA_URL = re.compile(r"^https://ideas\.salesforce\.com/s/idea/([a-zA-Z0-9]{15,1
 # Printed in the search header (issue #31): the CSV has a posted date only (2006 to 2016 for the
 # current rows), and voting on an open idea goes on for years, so the --since window is not applied.
 NOT_DATE_FILTERED = "IdeaExchange rows are not date-filtered (the CSV has posted dates only)."
+# Sean, 2026-12-20 (issue #102): an idea Delivered with sub-status Partial is only partly built, so a search
+# shows it as Partial, weighted by scoring.status_weights.Partial and still able to reach Strong. Sweep mode
+# (frozen) keeps the main status.
+PARTIAL = "Partial"
+
+
+def local_path(cfg: dict) -> Path | None:
+    """The full list kept on this PC only (ideaexchange.local_csv_path, gitignored; issue #102): every idea
+    --merge wrote in. None when it is not set. PPF_IE_LOCAL_CSV overrides it ("" = none: the tests)."""
+    rel = os.environ.get("PPF_IE_LOCAL_CSV", (cfg.get("ideaexchange") or {}).get("local_csv_path"))
+    return ROOT / rel if rel else None
+
+
+def searched_line(cfg: dict, count: int) -> str:
+    """The header line every IdeaExchange search prints (issue #102): how many ideas it looked at, and a
+    warning when the full list is missing, so "nothing found" never hides a search of the starter rows only."""
+    line = f"IdeaExchange: searched {count:,} of about {POOL_SIZE} ideas."
+    local = local_path(cfg)
+    if local is not None and not local.exists():
+        line += (f" WARNING: the full list ({local.name}) is missing, so only the starter ideas and any exports"
+                 f" in the downloads folder were searched. Rebuild it: python import_ideaexchange.py --merge")
+    return line
 
 
 def search(session, cfg: dict, query: str, since, **options) -> list[dict]:
@@ -88,7 +112,11 @@ def search(session, cfg: dict, query: str, since, **options) -> list[dict]:
         # and ppf.py does not cache the empty result.
         return _skip(options, why)
     if options.get("info") is not None:
+        options["info"].append(searched_line(cfg, len(all_records)))
         options["info"].append(NOT_DATE_FILTERED)
+    for r in all_records:
+        if r["status"].lower() == "delivered" and f"sub-status: {PARTIAL.lower()}" in r["body"].lower():
+            r["status"] = PARTIAL
     topic = str(cfg.get("topic") or "").strip().lower()
     words = [w for w in query.lower().split() if w and w != topic]
     if topic and len(words) < len(query.split()):
@@ -106,6 +134,9 @@ def load(cfg: dict) -> tuple[list[dict], str]:
     (missing file, missing column, unreadable file). Used by search and by `ppf.py doctor`."""
     rel = (cfg.get("ideaexchange") or {}).get("csv_path") or "data/ideaexchange.csv"
     path = ROOT / rel  # an absolute csv_path (tests) replaces ROOT
+    local = local_path(cfg)
+    if local is not None and local.exists():
+        path, rel = local, local.name  # the full list replaces the committed starter rows
     if not path.exists():
         return [], not_found(rel)
     try:
@@ -337,7 +368,11 @@ def main(argv: list[str]) -> int:
         if not files:
             print(f"No {EXPORT_GLOB} in {ie.get('exports_dir')}. Export a list page first (see README).")
             return 1
-        merge_exports(ROOT / ie["csv_path"], files)
+        target = local_path(cfg) or ROOT / ie["csv_path"]
+        if not target.exists() and target != ROOT / ie["csv_path"]:
+            # First merge: start from the committed starter rows, so their real vote counts are kept.
+            target.write_bytes((ROOT / ie["csv_path"]).read_bytes())
+        merge_exports(target, files)
         return 0
     if "--sample" in argv:
         log.warning("SAMPLE MODE: importing made-up rows to a file that merge_and_score.py never reads")

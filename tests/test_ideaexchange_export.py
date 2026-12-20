@@ -48,6 +48,7 @@ class Folder(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop("PPF_IE_EXPORTS_DIR", None)
+        os.environ["PPF_IE_LOCAL_CSV"] = ""
         self.write(self.csv, ie.REQUIRED_COLUMNS + ["substatus"], [REAL])
 
     def write(self, path, header, rows):
@@ -157,6 +158,68 @@ class AddTopicTests(Folder):
         for text in (ppf.format_md(result), ppf.format_compact(result)):
             self.assertEqual(text.count("To add this topic, open https://ideas.salesforce.com/s/search#q="), 1)
             self.assertIn("report limit", unquote(text))
+
+
+class FullListTests(Folder):
+    """Issue #102 (Sean, 2026-12-20): the full list lives on this PC only; every search says how many ideas it
+    searched, and warns when the full list is missing; Partial is its own status."""
+
+    def search(self, query="report"):
+        info = []
+        records = ie.search(None, self.cfg, query, None, info=info, notes=[])
+        return records, info
+
+    def test_without_a_full_list_setting_the_line_gives_the_count_and_no_warning(self):
+        _, info = self.search()
+        self.assertIn("IdeaExchange: searched 1 of about 48,803 ideas.", info)
+
+    def test_a_missing_full_list_warns_on_every_search(self):
+        os.environ["PPF_IE_LOCAL_CSV"] = str(self.dir / "full.csv")
+        records, info = self.search("nothing-matches-this")
+        self.assertEqual(records, [])
+        line = next(i for i in info if i.startswith("IdeaExchange: searched 1 of"))
+        self.assertIn("WARNING: the full list (full.csv) is missing", line)
+        self.assertIn("python import_ideaexchange.py --merge", line)
+
+    def test_the_full_list_replaces_the_starter_rows_when_it_exists(self):
+        full = self.dir / "full.csv"
+        os.environ["PPF_IE_LOCAL_CSV"] = str(full)
+        self.write(full, ie.REQUIRED_COLUMNS + ["substatus"], [REAL, export_row(2, "Report two", "5000")[:4] + ["", "Open", "2011-01-01", "", ""]])
+        records, info = self.search()
+        self.assertEqual(len(records), 2)
+        self.assertIn("IdeaExchange: searched 2 of about 48,803 ideas.", info)
+
+    def test_merge_starts_the_full_list_from_the_starter_rows_and_leaves_them_alone(self):
+        full = self.dir / "full.csv"
+        os.environ["PPF_IE_LOCAL_CSV"] = str(full)
+        before = self.csv.read_bytes()
+        files = [self.export("1", export_row(2, "Report two", "5000"))]
+        with mock.patch.object(ie, "load_config", return_value={**self.cfg, "paths": {"raw_dir": str(self.dir)}}), \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(ie.main(["--merge", *map(str, files)]), 0)
+        self.assertEqual(self.csv.read_bytes(), before, "--merge changed the committed starter rows")
+        with open(full, encoding="utf-8", newline="") as f:
+            rows = {r["url"][-4]: r for r in csv.DictReader(f)}
+        self.assertEqual(sorted(rows), ["1", "2"])
+        self.assertEqual(rows["1"]["votes"], "120", "the starter row's real votes were lost")
+
+    def test_partial_is_its_own_status_and_complete_stays_delivered(self):
+        self.write(self.csv, ie.REQUIRED_COLUMNS + ["substatus"], [
+            ["Report one", BASE + "a0BMADEUP000001AAA", "9000", "900", "Delivered", "2010-01-02", "", "Partial"],
+            ["Report two", BASE + "a0BMADEUP000002AAA", "9000", "900", "Delivered", "2010-01-02", "", "Complete"]])
+        records, _ = self.search()
+        self.assertEqual(sorted(r["status"] for r in records), ["Delivered", "Partial"])
+
+    def test_partial_weighs_more_than_delivered_and_can_be_strong(self):
+        import merge_and_score
+        scoring = load_config()["scoring"]
+        self.assertEqual(merge_and_score.status_weight("Partial", scoring), 0.5)
+        self.assertEqual(merge_and_score.status_weight("Delivered", scoring), 0.25)
+        self.assertIn("partial", merge_and_score.OPEN_STATUSES)
+
+    def test_doctor_reports_the_count(self):
+        import doctor
+        self.assertEqual(doctor.check_ie(None, self.cfg), "can search 1 of about 48,803 ideas.")
 
 
 class ExtensionTests(unittest.TestCase):

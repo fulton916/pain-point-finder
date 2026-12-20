@@ -428,13 +428,17 @@ Export a page:
 
 After you change the extension's files, open `chrome://extensions` and click its reload arrow.
 
-The next search with `ie` reads the new files by itself. To keep the ideas for good, write them into `data/ideaexchange.csv`; after that you can delete the exports:
+The next search with `ie` reads the new files by itself. To keep the ideas for good, write them into the full list, `data/ideaexchange_local.csv`; after that you can delete the exports:
 
 ```powershell
 python import_ideaexchange.py --merge
 ```
 
+The full list stays on this PC only: Git ignores it, because the repo is public. The first merge starts it from `data/ideaexchange.csv`, the 30 starter ideas that tests and a fresh copy of the repo use. Every search with `ie` prints `IdeaExchange: searched N of about 48,803 ideas.`, and adds a WARNING if the full list is missing, so a search that saw only the starter ideas never looks like a real "nothing found". `python ppf.py doctor` shows the same count.
+
 An idea is kept once, however often you export it. Your real vote counts stay; ideas from a list page get votes = points / 10, marked as estimated. Points change all year, so export again about every 4 months, or before a question that leans on them. If Chrome saves files somewhere else, change `ideaexchange.exports_dir` in `config.yaml`.
+
+An idea Salesforce marks Delivered with the sub-status Partial shows as **Partial**: only part of it shipped, so it sinks half as far as a fully delivered idea and can still be Strong.
 
 When a search finds fewer than 3 ideas, its header prints a link to the site's search for your words. Open it, click Export, and search again.
 

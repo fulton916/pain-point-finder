@@ -383,8 +383,9 @@ def search_tier(members: list[dict], scoring: dict) -> int:
 
 
 # Statuses that mean an idea is still being asked for (IdeaExchange's main statuses, matched ignoring case).
-# Used with scoring.strong_without_activity: a Delivered or Archived idea is not an open problem.
-OPEN_STATUSES = ("open", "in development")
+# Used with scoring.strong_without_activity: a Delivered or Archived idea is not an open problem; a Partial
+# one (Delivered, sub-status Partial, set by import_ideaexchange.search) still is.
+OPEN_STATUSES = ("open", "in development", "partial")  # partial: Delivered only in part (issue #102)
 
 
 def activity_waived(members: list[dict], scoring: dict) -> bool:

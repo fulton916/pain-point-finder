@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest import mock
 
 os.environ["PPF_IE_EXPORTS_DIR"] = ""  # never read the real exports on this machine (issue #102)
+os.environ["PPF_IE_LOCAL_CSV"] = ""  # nor the full list kept on this machine (issue #102)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import import_ideaexchange as ie  # noqa: E402
@@ -102,12 +103,13 @@ class DefaultWindowReturnsRowsAndHeaderSaysNotDateFiltered(unittest.TestCase):
     def test_header_says_rows_are_not_date_filtered(self):
         md = ppf.format_md(run_ie_search(self.cfg))
         line = sources_line(md)
-        self.assertIn("ideaexchange (4 records, fetched; IdeaExchange rows are not date-filtered (the CSV has posted dates only))", line)
+        self.assertIn("ideaexchange (4 records, fetched; IdeaExchange: searched 4 of about 48,803 ideas. "
+                      "IdeaExchange rows are not date-filtered (the CSV has posted dates only))", line)
 
     def test_header_sentence_comes_from_the_source_module(self):
         info: list[str] = []
         ie.search(None, self.cfg, "salesforce reports", ms.parse_date("2024-11-27"), info=info, notes=[])
-        self.assertEqual(info, [ie.NOT_DATE_FILTERED])
+        self.assertEqual(info, [ie.searched_line(self.cfg, 4), ie.NOT_DATE_FILTERED])
         self.assertIn("not date-filtered", ie.NOT_DATE_FILTERED)
         self.assertIn("posted dates only", ie.NOT_DATE_FILTERED)
 
@@ -277,7 +279,7 @@ class SubStatusPrintsOnTheRow(unittest.TestCase):
         self.assertIn("· Open", not_planned[1])  # the main status still drives the facts line
         partial = self.row_lines(md, "Dependent page layouts for accounts")
         self.assertEqual(partial[2], "   points: 125570; sub-status: Partial")
-        self.assertIn("· Delivered", partial[1])
+        self.assertIn("· Partial", partial[1])  # Delivered with sub-status Partial shows as Partial (issue #102)
 
     def test_row_without_a_sub_status_prints_none(self):
         md = ppf.format_md(run_ie_search(self.cfg, query="accounts"))
@@ -309,7 +311,7 @@ class SubStatusPrintsOnTheRow(unittest.TestCase):
         md = ppf.format_md(run_ie_search(self.cfg, query="dependent page layouts"))
         lines = self.row_lines(md, "Dependent page layouts")
         self.assertIn("sub-status: Partial", lines[2])
-        self.assertIn("· Delivered", lines[1])
+        self.assertIn("· Partial", lines[1])  # Delivered with sub-status Partial shows as Partial (issue #102)
 
 
 if __name__ == "__main__":

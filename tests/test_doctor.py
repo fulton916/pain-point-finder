@@ -109,7 +109,7 @@ class DoctorBase(unittest.TestCase):
         """ppf.main(['doctor', ...]) with the given environment and a fake internet. Returns (rc, stdout, session)."""
         session = FakeSession(routes, rendezvous)
         out = io.StringIO()
-        with mock.patch.dict("os.environ", {**(ALL_KEYS if env is None else env), "PPF_IE_EXPORTS_DIR": ""}, clear=True), \
+        with mock.patch.dict("os.environ", {**(ALL_KEYS if env is None else env), "PPF_IE_EXPORTS_DIR": "", "PPF_IE_LOCAL_CSV": ""}, clear=True), \
              mock.patch.object(doctor.requests, "Session", return_value=session), \
              mock.patch.object(ppf, "Store", side_effect=AssertionError("doctor must not open the store")), \
              redirect_stdout(out):
@@ -145,7 +145,7 @@ class AllSourcesTests(DoctorBase):
         self.assertIn("search budget 29/30 left", lines["gh"])
         self.assertIn("GraphQL budget 4,990/5,000 points left", lines["gd"])
         self.assertIn("daily quota 9,990/10,000 requests left", lines["se"])
-        self.assertIn("30 ideas parsed", lines["ie"])
+        self.assertIn("can search 30 of about 48,803 ideas.", lines["ie"])
         self.assertIn("r/salesforce newest archived post 2025-12-05", lines["rd"])
         self.assertIn("199 requests left", lines["rd"])
         self.assertIn("fallback api.bsky.app answered (public.api.bsky.app refused with HTTP 403", lines["bs"])
