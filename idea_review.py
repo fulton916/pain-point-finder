@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Sean R Fulton. All rights reserved. No permission is granted to use, copy, modify,
 # or distribute this software without written permission.
 
-"""ppf ideas: search the saved ideas offline, or combine the private list, widget files and optional browser results
-into an Excel review."""
+"""ppf ideas: search the saved ideas offline, combine the private list, widget files and optional browser results
+into an Excel review, or pull one category with the full text of its ideas."""
 
 from __future__ import annotations
 
@@ -12,8 +12,10 @@ import json
 import re
 import sqlite3
 import sys
+import time
+from collections import Counter, deque
 from contextlib import closing
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import collect_ideaexchange as collector
@@ -23,16 +25,20 @@ from common import ROOT, log
 from idea_workbook import publish, runtime
 
 WORKBOOK = "IdeaExchange.xlsx"
+MAX_STALLS = 3  # Chrome restarts in a row without one idea or list read before a pull gives up
 TEXT_CHARS = 240  # how much of an idea's text a search prints without --full
 
 
 def add_commands(sub):
-    parser = sub.add_parser("ideas", help="search saved IdeaExchange ideas, review them in Excel or refresh from the site")
-    parser.add_argument("action", choices=("search", "review", "categories", "refresh"), nargs="?", default="review",
-                        help="search saved titles and texts offline, review saved files offline (default), list "
-                             "categories in Chrome, or refresh from the site")
+    parser = sub.add_parser("ideas", help="search saved IdeaExchange ideas, review them in Excel, or pull them from the site")
+    parser.add_argument("action", choices=("search", "review", "status", "categories", "refresh", "pull"),
+                        nargs="?", default="review",
+                        help="search saved titles and texts offline, review saved files offline (default), show per "
+                             "category what is saved and what is left (status, offline), list categories in Chrome, "
+                             "refresh lists from the site, or pull one category with the full text of its ideas")
     parser.add_argument("words", nargs="?", default="", help='search: the words, in one pair of quotes, e.g. "fault email". '
-                        "Each must be in the title or the text. May be left out when a filter is given")
+                        "Each must be in the title or the text. May be left out when a filter is given. pull: one category "
+                        'or sub-category, e.g. Slack or "Service - Knowledge". status: a category, to see its sub-categories')
     parser.add_argument("--category", action="append", default=[], metavar="NAME",
                         help='search: only this category, e.g. "Sales" (repeat the flag for more)')
     parser.add_argument("--subcategory", action="append", default=[], metavar="NAME",
@@ -45,7 +51,9 @@ def add_commands(sub):
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--categories", nargs="+", metavar="NAME", help='refresh: e.g. Sales Service "Tableau & Analytics"')
     group.add_argument("--all", action="store_true", help="refresh: include every product category on the site")
-    parser.add_argument("--restart", action="store_true", help="refresh: start a new pull instead of resuming the pending one")
+    parser.add_argument("--restart", action="store_true", help="refresh and pull: read the list again from the start "
+                        "instead of resuming it. A pull never opens an idea again whose full text is saved")
+    parser.add_argument("--hours", type=float, help="pull: stop after this many hours, e.g. 2 or 0.5 (default: no limit)")
     parser.set_defaults(func=run)
 
 
@@ -129,7 +137,7 @@ def text_note(idea):
     """Whether the saved text is the whole idea, and whether the printed one is shorter than the saved one."""
     if not idea["text"]:
         return "No text saved"
-    note = {ie.FULL: "Full text", ie.CUT_OFF: "Text cut off by the site's list"}.get(idea["text_status"], "Text, not known if full")
+    note = {ie.PAGE: "Full text", ie.FULL: "Full text", ie.CUT_OFF: "Text cut off by the site's list"}.get(idea["text_status"], "Text, not known if full")
     return note + (f", part of {idea['text_chars']:,} saved characters" if idea["text_shortened"] else "")
 
 
@@ -186,7 +194,7 @@ def snapshot(rows, previous, results, now, observed):
     live = {}
     if results is not None:
         for name, cards in results.items():
-            if not cards and any(r.get("category", "").partition(" - ")[0] == name for r in rows):
+            if not cards and any(collector.same_place(r.get("category", ""), name) for r in rows):
                 raise ValueError(f"{name} returned no ideas despite previous results. Check the filter before retrying.")
             live.update((ie.idea_key(r["url"]), r) for r in cards)
         rows = ie.merge_rows(rows, list(live.values()))[0]
@@ -220,13 +228,19 @@ def snapshot(rows, previous, results, now, observed):
     if results is None and previous and not any(r["seen"] or r["snippet"] != before[k].get("snippet", "")
                                                 for k, r in ideas.items()):
         return previous
-    coverage = dict(previous.get("coverage", {}))
+    coverage, parts = dict(previous.get("coverage", {})), dict(previous.get("subcoverage", {}))
     if results is not None:
         for name, cards in results.items():
-            coverage[name] = {"date": now, "count": len({ie.idea_key(r["url"]) for r in cards}),
+            # The workbook's Overview has one row per product, so a sub-category is noted apart.
+            (parts if " - " in name else coverage)[name] = {"date": now, "count": len({ie.idea_key(r["url"]) for r in cards}),
                               "partial": getattr(results, "partial", {}).get(name, "")}
-    return {"date": now, "baseline": not previous, "ideas": ideas, "coverage": coverage,
+    return {"date": now, "baseline": not previous, "ideas": ideas, "coverage": coverage, "subcoverage": parts,
             "selected": list(results or []), "kind": "Browser" if results is not None else "Saved files"}
+
+
+def last_snapshot(local):
+    snapshots = sorted((ie.review_dir(local) / "history").glob("*.json"))
+    return load_json(snapshots[-1], {}) if snapshots else {}
 
 
 def review(cfg, local: Path, results=None):
@@ -234,8 +248,7 @@ def review(cfg, local: Path, results=None):
     history = directory / "history"
     history.mkdir(parents=True, exist_ok=True)
     workbook = directory / WORKBOOK
-    snapshots = sorted(history.glob("*.json"))
-    previous = load_json(snapshots[-1], {}) if snapshots else {}
+    previous = last_snapshot(local)
     now = datetime.now().astimezone().isoformat(timespec="microseconds")
     rows, imports, observed = existing(cfg, local)
     if not local.exists() and not observed and results is None:
@@ -268,20 +281,190 @@ def review(cfg, local: Path, results=None):
         print("A browser pull is incomplete. The workbook shows the last saved data.")
 
 
+def list_read(state, name):
+    """(the site's name, what the last complete reading of its list noted) for a category or sub-category."""
+    product = name.partition(" - ")[0]
+    whole = [(n, c) for n, c in state.get("coverage", {}).items() if collector.plain(n) == collector.plain(product)]
+    if name == product:
+        return whole[0] if whole else (name, {})
+    part = [(n, c) for n, c in state.get("subcoverage", {}).items() if collector.plain(n) == collector.plain(name)]
+    return max(part + [(name, c) for _, c in whole], key=lambda p: datetime.fromisoformat(p[1]["date"]), default=(name, {}))
+
+
+def has_text(row):
+    return ie.whole_text(row.get("text") or "", row.get("text_status") or "")
+
+
+def status(cfg, local, name=""):
+    """What is saved and what is left, per category, or per sub-category of `name`. Reads local files only."""
+    rows, state = ie.saved_rows(cfg), last_snapshot(local)
+    name = " ".join(name.split())
+    if name:
+        rows = [r for r in rows if collector.same_place(r.get("category") or "", name)]
+        if not rows:
+            raise ValueError(f"No saved idea is in {name!r}. python ppf.py ideas status lists the categories.")
+    saved, full = Counter(), Counter()
+    for r in rows:
+        place = r.get("category") or ""
+        place = (place if name else place.partition(" - ")[0]) or "(no category)"
+        saved[place] += 1
+        full[place] += has_text(r)
+    width = max(len(p) for p in (*saved, "Category"))
+    lines = [f"{'Category':<{width}}  Ideas saved  Full text    Left  List last read"]
+    for place in sorted(saved, key=str.casefold):
+        read = list_read(state, place)[1]
+        when = read["date"][:10] + (" (partial)" if read.get("partial") else "") if read else "not on record"
+        lines.append(f"{place:<{width}}  {saved[place]:>11,}  {full[place]:>9,}  {saved[place] - full[place]:>6,}  {when}")
+    total, done = sum(saved.values()), sum(full.values())
+    lines.append(f"{'Total':<{width}}  {total:>11,}  {done:>9,}  {total - done:>6,}")
+    print("\n".join(lines))
+
+
+def pull(cfg, local, name, hours=None, restart=False):
+    """One category: its missing ideas through the refresh, then the full text of each idea that has none yet.
+    Every text is saved at once, so a stopped pull carries on where it was. Returns the exit code."""
+    name = " ".join(name.split())
+    if not name:
+        raise ValueError('Name one category or sub-category, e.g. ideas pull Slack or ideas pull "Service - Knowledge".')
+    if hours is not None and not 0 < hours < float("inf"):
+        raise ValueError("--hours must be more than 0.")
+    runtime()
+    directory = ie.review_dir(local)
+    directory.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    until = started + hours * 3600 if hours else None
+    before = ie.read_rows(local) if local.exists() else []
+    places = {r.get("category") or "" for r in before}
+    if not restart and " - " not in name and not any(collector.same_place(p, name) for p in places):
+        inside = sorted(p for p in places if collector.plain(p.partition(" - ")[2]) == collector.plain(name))
+        if inside:
+            raise ValueError(f"{name!r} is a sub-category. Use: {' or '.join(repr(p) for p in inside)}. "
+                             "If the site has a category of that name too, add --restart.")
+    if restart:
+        (directory / "pending.json").unlink(missing_ok=True)
+    listed = False
+    if before and not restart:
+        known, read = list_read(last_snapshot(local), name)
+        listed = bool(read) and datetime.now().astimezone() - datetime.fromisoformat(read["date"]) < timedelta(
+            hours=collector.RESUME_HOURS)
+        if listed:
+            name = known
+            print(f"{name}: the list was read on {read['date'][:16].replace('T', ' ')}, less than {collector.RESUME_HOURS} "
+                  "hours ago, so it is not read again. --restart reads it again.")
+    # Ideas that did not load in an earlier run go last, so they never keep the others waiting.
+    failures = directory / "unreadable.json"
+    failed = set(load_json(failures, []))
+    todo, unread, current = None, [], None
+
+    def note(url, bad):
+        if bad != (url in failed):
+            (failed.add if bad else failed.discard)(url)
+            collector.write_json(failures, sorted(failed))
+
+    opened = stalls = restarts = 0
+    why, code = "", 0
+    while True:
+        current = None
+        try:
+            if not listed:
+                with collector.browser(until) as page:
+                    results = collector.pull(page, directory, [name])
+                name = next(iter(results))
+                places = {ie.idea_key(r["url"]): r.get("category") for r in before}
+                for card in results[name]:
+                    # The site lists it here, so an idea whose card names no category belongs here.
+                    card["category"] = card["category"] or places.get(ie.idea_key(card["url"])) or name
+                review(cfg, local, results)
+                listed, stalls = True, 0
+            if todo is None:
+                todo = deque(sorted((r for r in ie.read_rows(local) if collector.same_place(r["category"], name)
+                                     and not has_text(r)), key=lambda r: r["url"] in failed))
+                print(f"{name}: {len(todo):,} ideas need their full text.", flush=True)
+            if todo:
+                with collector.browser(until) as page:
+                    while todo:
+                        collector.check_time()
+                        current = todo[0]
+                        card = collector.read_idea(page, current["url"])
+                        if card and current["text"] and not card["text"]:
+                            raise collector.Incomplete(f"{current['url']} did not show its text.")
+                        todo.popleft()
+                        if card:
+                            ie.save_idea(local, current["url"], card)
+                            note(current["url"], False)
+                            opened += 1
+                            if opened % 25 == 0:
+                                print(f"{name}: {opened:,} texts saved, {len(todo):,} to go.", flush=True)
+                        else:
+                            note(current["url"], True)
+                            unread.append(current["url"])
+                        current, stalls = None, 0
+            break
+        except collector.TimeUp:
+            why = f"The time limit of {hours:g} hours was reached. Run the same command to carry on."
+            break
+        except collector.Refused as exc:
+            why, code = f"STOPPED: {exc} Nothing was tried again.", 2
+            break
+        except collector.Incomplete as exc:
+            stalls += 1
+            if current:  # the others first, then this one once more
+                todo.popleft()
+                if current["url"] in failed:
+                    unread.append(current["url"])
+                else:
+                    note(current["url"], True)
+                    todo.append(current)
+            if stalls >= MAX_STALLS and (not current or any(r["url"] not in failed for r in todo)):
+                why, code = f"STOPPED: no progress after {stalls} tries. {exc}", 2
+                break
+            if todo or not current:
+                restarts += 1
+                print(f"{name}: {exc} Restarting Chrome.", flush=True)
+                time.sleep(collector.DELAY)
+        except KeyboardInterrupt:
+            why, code = "Stopped by you. Run the same command to carry on.", 130
+            break
+    rows = [r for r in (ie.read_rows(local) if local.exists() else []) if collector.same_place(r["category"], name)]
+    full = sum(map(has_text, rows))
+    known = {ie.idea_key(r["url"]) for r in before}
+    print(f"\n{name}: {len(rows):,} ideas saved, {full:,} with full text, {len(rows) - full:,} left.\n"
+          f"This run: {sum(ie.idea_key(r['url']) not in known for r in rows):,} new ideas, {opened:,} full texts, "
+          f"{(time.monotonic() - started) / 60:.0f} minutes, Chrome restarted {restarts} times.")
+    if not listed:
+        print("The list of ideas was not finished, so the site may have more than these.")
+    elif partial := list_read(last_snapshot(local), name)[1].get("partial"):
+        print(f"PARTIAL list: {partial}.")
+    if unread:
+        print(f"Not readable on the site ({len(unread)}): {', '.join(unread[:5])}{' ...' if len(unread) > 5 else ''}")
+    if why:
+        print(why)
+    return code
+
+
 def run(args: argparse.Namespace, cfg: dict) -> int:
     try:
-        if args.action != "refresh" and (args.categories or args.all or args.restart):
-            raise ValueError("Use --categories, --all or --restart with ideas refresh.")
+        if args.action != "refresh" and (args.categories or args.all):
+            raise ValueError("Use --categories or --all with ideas refresh.")
+        if args.restart and args.action not in ("refresh", "pull"):
+            raise ValueError("Use --restart with ideas refresh or ideas pull.")
+        if args.hours is not None and args.action != "pull":
+            raise ValueError("Use --hours with ideas pull.")
         if args.action == "search":
             search(args, cfg)
             return 0
-        if any((args.words, args.category, args.subcategory, args.status, args.format, args.limit is not None, args.full)):
+        if any((args.words and args.action not in ("pull", "status"), args.category, args.subcategory, args.status, args.format, args.limit is not None, args.full)):
             raise ValueError("Words, --category, --subcategory, --status, --format, --limit and --full belong to ideas "
                              "search. A refresh takes --categories.")
         local = ie.local_path(cfg)
         if not local or local.resolve() == (ROOT / cfg["ideaexchange"]["csv_path"]).resolve():
             raise ValueError("Set ideaexchange.db_path to a private file separate from the starter CSV.")
         ie.move_old_list(cfg)
+        if args.action == "status":
+            status(cfg, local, args.words)
+            return 0
+        if args.action == "pull":
+            return pull(cfg, local, args.words, args.hours, args.restart)
         if args.action == "review":
             review(cfg, local)
             return 0

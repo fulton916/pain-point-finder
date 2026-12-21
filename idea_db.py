@@ -64,6 +64,23 @@ def write(path: Path, rows: list[dict], columns: list[str]) -> None:
         _fill(conn, rows, columns)
 
 
+def change(path: Path, url: str, edit) -> None:
+    """Replace one idea by edit(its row), in the word index too, without writing the rest of the list."""
+    with closing(sqlite3.connect(path, timeout=30)) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        found = conn.execute("SELECT id FROM ideas WHERE url = ?", (url,)).fetchone()
+        if not found:
+            raise ValueError(f"{path.name} no longer holds {url}")
+        old = _dicts(conn.execute("SELECT * FROM ideas WHERE id = ?", found))[0]
+        edited = edit(dict(old))
+        new = {c: edited.get(c) or "" for c in old}
+        # The index keeps no copy of the words, so it must be told the old ones to forget them.
+        conn.execute("INSERT INTO ideas_fts (ideas_fts, rowid, title, text) VALUES ('delete', ?, ?, ?)",
+                     (*found, old["title"], old["text"]))
+        conn.execute(f"UPDATE ideas SET {', '.join(c + ' = ?' for c in new)} WHERE id = ?", (*new.values(), *found))
+        conn.execute("INSERT INTO ideas_fts (rowid, title, text) VALUES (?, ?, ?)", (*found, new["title"], new["text"]))
+
+
 def create(path: Path, rows: list[dict], columns: list[str]) -> None:
     """Build a new file beside `path`, read it back, and only then give it its name. Raises ValueError when a row
     came back different, and FileExistsError when another command made `path` in the meantime: its list may already

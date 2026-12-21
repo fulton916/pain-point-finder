@@ -6,20 +6,26 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import signal
+import subprocess
+import threading
 import time
 from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, urlsplit
 
 from common import ROOT
-from import_ideaexchange import idea_key
+from import_ideaexchange import IDEA_URL, idea_key
 
 SEARCH = "https://ideas.salesforce.com/s/search"
 CATEGORY = re.compile(r"^(?:product\s+)?categor(?:y|ies)(?:\s*\(\d+\))?\s*:?$", re.I)
 TIMEOUT = 20
 DELAY = 3
 RESUME_HOURS = 24  # older saved progress would be recorded as today's points and statuses
+STALL = 120  # no sign of life from the page for this long: Chrome hangs, and Playwright itself would wait forever
 SETTLE = 5  # an idea still missing a field this long after the list stopped changing is kept as it is
 EXTRACTOR = ROOT / "extension" / "extract.js"
 # The page address holds the filters. Each group is one status box as the site ticks it (checked 2026-12-21).
@@ -31,6 +37,14 @@ SORTS = {"points": lambda r: int(r["points"]) if r["points"] else None,
 
 class Incomplete(ValueError):
     """The page does not establish that we reached the end of this category."""
+
+
+class Refused(Incomplete):
+    """The site turned us away or asked us to slow down. Stop, and never try again by itself."""
+
+
+class TimeUp(Exception):
+    """The run's time limit has passed. What was read so far is saved."""
 
 
 class Capped(Incomplete):
@@ -55,22 +69,93 @@ def write_json(path, value):
     tmp.replace(path)
 
 
+_run = SimpleNamespace(beat=0.0, until=None, refused="")  # the open browser: last sign of life, time limit, refusal
+
+
+def alive():
+    """Called while reading: tells the watchdog that the page still answers, and stops once the site refused us."""
+    _run.beat = time.monotonic()
+    if _run.refused:
+        raise Refused(_run.refused)
+
+
+def check_time():
+    if _run.until is not None and time.monotonic() >= _run.until:
+        raise TimeUp
+
+
+def note_refusal(response):
+    if response.status == 429 and urlsplit(response.url).netloc == "ideas.salesforce.com":
+        _run.refused = "The site says there are too many requests. Wait before you rerun."
+
+
+def end_process(pid):
+    """End Chrome with its pages. On Windows a page stuck in a loop would outlive the Chrome that owns it."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True)
+    else:
+        os.kill(pid, signal.SIGTERM)
+
+
 @contextmanager
-def browser():
+def watchdog(chrome):
+    """End the Chrome that this run started when it hangs, so the waiting call fails and the caller can go on."""
+    processes = chrome.new_browser_cdp_session().send("SystemInfo.getProcessInfo")["processInfo"]
+    pid = next((int(p["id"]) for p in processes if p["type"] == "browser"), None)
+    done = threading.Event()
+
+    def watch():
+        while pid and not done.wait(min(5, STALL / 4)):
+            if time.monotonic() - _run.beat > STALL:
+                end_process(pid)
+                return
+
+    thread = threading.Thread(target=watch, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join()
+
+
+# Chrome's names for a site that drops the connection instead of answering.
+DROPPED = re.compile(r"ERR_(?:CONNECTION_(?:REFUSED|RESET|CLOSED)|EMPTY_RESPONSE|HTTP2_PROTOCOL_ERROR)")
+
+
+@contextmanager
+def browser(until=None):
+    """A visible Chrome page. `until` (time.monotonic) is the time limit that check_time() keeps."""
     try:
         from playwright.sync_api import sync_playwright, Error
     except ImportError:
         raise ValueError("Install the optional browser dependencies with python -m pip install -r requirements-ideas.txt")
+    refused = ""
     try:
         with sync_playwright() as engine:
             chrome = engine.chromium.launch(channel="chrome", headless=False)
+            _run.beat, _run.until, _run.refused = time.monotonic(), until, ""
             try:
-                page = chrome.new_page(accept_downloads=False)
-                page.set_default_timeout(TIMEOUT * 1000)
-                yield page
+                with watchdog(chrome):
+                    try:
+                        page = chrome.new_page(accept_downloads=False)
+                        page.set_default_timeout(TIMEOUT * 1000)
+                        page.on("response", note_refusal)
+                        yield page
+                    finally:
+                        chrome.close()
             finally:
-                chrome.close()
-    except Error as exc:
+                refused = _run.refused
+                _run.until, _run.refused = None, ""
+    except (Error, Incomplete) as exc:
+        if isinstance(exc, Refused):
+            raise
+        if refused:  # a wait ended before alive() could see it
+            raise Refused(refused) from exc
+        if isinstance(exc, Incomplete):
+            raise
+        if DROPPED.search(str(exc)):
+            raise Refused("The site dropped the connection. Check your internet and wait before you rerun.") from exc
         raise Incomplete(f"Browser interrupted. Check Chrome and rerun the same command. {str(exc).splitlines()[0]}") from exc
 
 
@@ -81,23 +166,35 @@ def on_search(page):
 
 def open_list(page, filters=""):
     """Load the search page, unfiltered or with the filters the site keeps in its own address."""
+    check_time()
+    alive()
     if filters:
         page.goto("about:blank")  # a changed fragment alone would not reload the list
     response = page.goto(SEARCH + filters, wait_until="domcontentloaded")
     if not response or not response.ok or not on_search(page):
-        raise Incomplete("Search page unavailable or redirected. Check access.")
-    # Reuse the widget parser without invoking its download function.
+        raise Refused("Search page unavailable or redirected. Check access.")
+    add_parser(page)
+
+
+def add_parser(page):
+    """Reuse the widget parser without invoking its download function."""
     page.evaluate("() => {\n" + EXTRACTOR.read_text(encoding="utf-8") + "\nwindow.ideaExport = ideaExport; }")
 
 
 def filter_options(page):
     """Return display labels and their controls on a fresh unfiltered page (native or Lightning)."""
+    page.wait_for_timeout(DELAY * 1000)
     open_list(page)
     native = page.get_by_role("combobox", name=CATEGORY)
     group = page.get_by_role("group", name=CATEGORY)
     toggle = page.get_by_role("button", name=CATEGORY)
     heading = page.get_by_text(CATEGORY)
-    native.or_(group).or_(toggle).or_(heading).filter(visible=True).first.wait_for(state="visible")
+    try:
+        native.or_(group).or_(toggle).or_(heading).filter(visible=True).first.wait_for(state="visible")
+    except Exception:
+        if page.evaluate(READ)["blocked"]:
+            raise Refused(TURNED_AWAY)
+        raise
     if native.count() and native.first.evaluate("e => e.tagName") == "SELECT":
         control = native.first
         control.locator("option").nth(1).wait_for(state="attached")
@@ -136,6 +233,7 @@ def filter_options(page):
 def choose(controls, name, page):
     if name not in controls:
         raise Incomplete(f"Category disappeared from the page: {name}")
+    page.wait_for_timeout(DELAY * 1000)
     select, option, index = controls[name]
     if select is not None:
         select.select_option(index=index)
@@ -146,13 +244,29 @@ def choose(controls, name, page):
         apply.first.click()
 
 
+def plain(name):
+    """A name without case, signs and "and": the site's address writes "Accounts & Contacts" in its own way."""
+    return "".join(w for w in re.findall(r"[a-z0-9]+", name.lower()) if w != "and")
+
+
+def same_place(category, wanted):
+    """Whether an idea's category ("Service - Knowledge") is the wanted category or sub-category, or lies in it."""
+    (product, _, area), (want, _, part) = category.partition(" - "), wanted.partition(" - ")
+    return plain(product) == plain(want) and (not part or plain(area) == plain(part))
+
+
 def resolve(available, requested):
+    """The site's names for the requested ones. "Service - Knowledge" is a sub-category of Service; the page lists
+    categories only, so read_named() checks the second half."""
     by_name = {name.casefold(): name for name in available}
     if requested is None:
         return list(available)
     chosen = []
     for label in requested:
         name = by_name.get(label.strip().casefold())
+        product, _, area = (half.strip() for half in label.partition(" - "))
+        if not name and area and product.casefold() in by_name:
+            name = f"{by_name[product.casefold()]} - {area}"
         if not name:
             raise ValueError(f"Unknown category {label!r}. Available: {', '.join(available)}")
         if name not in chosen:
@@ -160,6 +274,11 @@ def resolve(available, requested):
     if not chosen:
         raise ValueError("Select at least one category or use --all.")
     return chosen
+
+
+# What a page says when the site turns us away, although it answers 200. Never matched against ideas or comments.
+BLOCKED = "too many requests|try again later|access denied|unusual traffic|(?:complete|solve) the captcha|are (?:a )?human"
+TURNED_AWAY = "The site says there are too many requests, or turns the request away. Wait before you rerun."
 
 
 # Count the actual cards, not links (a card can have more than one). Don't interpret a timeout
@@ -172,9 +291,9 @@ READ = r"""() => {
   return {rows, more: Boolean(ideaExport.showMoreButton(document)),
     shown: number(count?.[1]), total: number(count?.[2]),
     empty: /no (?:matching )?(?:ideas|results) (?:were )?found|did not find any matches/i.test(pageText),
-    blocked: /too many requests|try again later/i.test(pageText),
+    blocked: /BLOCKED/i.test(pageText),
     capped: /showing (?:only |the )?first |result limit reached/i.test(pageText)};
-}"""
+}""".replace("BLOCKED", BLOCKED)
 BUSY = '[aria-busy="true"]:visible, [role="progressbar"]:visible, lightning-spinner:visible'
 MORE = re.compile(r"^(?:show|load|view|see) more(?: results| ideas)?$", re.I)
 
@@ -189,13 +308,14 @@ def batch(page, category, previous, accepted=frozenset()):
     seen = since = None
     deadline = time.monotonic() + TIMEOUT
     while time.monotonic() < deadline:
+        alive()
         if not on_search(page):
-            raise Incomplete("The list redirected. Check access.")
+            raise Refused("The list redirected. Check access.")
         if not page.locator(BUSY).count():
             state = page.evaluate(READ)
             rows = state["rows"]
             if state["blocked"]:
-                raise Incomplete("The site says there are too many requests or to try again later. Wait before you rerun.")
+                raise Refused(TURNED_AWAY)
             if state["capped"] and previous and len(rows) <= previous:
                 return state
             if not rows and state["empty"] and not previous:
@@ -270,6 +390,7 @@ def collect(page, name, path, part=""):
                     print(f"{name}{part}: {len(gaps)} of {len(rows):,} ideas have no category, status or points on the page. "
                           "Saved with that field empty: " + ", ".join(sorted(gaps)))
                 return rows
+        check_time()
         page.wait_for_timeout(DELAY * 1000)
         previous = len(rows)
         button = page.get_by_text(MORE).filter(visible=True)
@@ -311,32 +432,61 @@ def read_part(page, name, stem: Path, category, statuses="", sorts=("points",), 
     return found, False
 
 
+def address_parts(address):
+    """The sub-categories a chosen category ticks, as the page address writes them: ["platform|lists", ...]."""
+    chosen = parse_qs(urlsplit(address).fragment).get("categories", [""])[0]
+    return [p for p in chosen.split(",") if p]
+
+
+def read_subcategory(page, name, folder: Path, i, part):
+    """One sub-category, by status too when the site cuts it off: (rows by id, whether that is all of them)."""
+    label = part.partition("|")[2] or part
+    stem = folder / f"{i}-{re.sub(r'[^a-z0-9-]', '', label)}"
+    rows, whole = read_part(page, name, stem, part, part=f" / {label}")
+    if not whole:
+        whole = True
+        for n, group in enumerate(STATUSES):
+            more, all_read = read_part(page, name, stem.with_name(f"{stem.name}-s{n}"), part, group, tuple(SORTS),
+                                       part=f" / {label} / {group.partition(',')[0]}")
+            rows.update(more)
+            whole = whole and all_read
+        # A status the site added since would be in none of the groups.
+        known = {s for group in STATUSES for s in group.split(",")}
+        whole = whole and {re.sub(r"[^a-z]+", "-", r["substatus"].lower()) for r in rows.values()} <= known | {""}
+    return rows, whole
+
+
+def read_named(page, name, wanted, folder: Path):
+    """The sub-category `wanted` of the category `name`, which was just chosen: (rows, why it is partial or "")."""
+    batch(page, name, 0)  # once its ideas are there, the address holds the category's sub-categories
+    parts = address_parts(page.url)
+    labels = [p.partition("|")[2] or p for p in parts]
+    found = [i for i, label in enumerate(labels) if plain(label) == plain(wanted)]
+    if not found:
+        if not parts:
+            raise Incomplete("The page address lists no sub-categories.")
+        raise ValueError(f"Unknown sub-category {wanted!r} of {name}. Available: {', '.join(labels)}")
+    folder.mkdir(exist_ok=True)
+    rows, whole = read_subcategory(page, name, folder, found[0] + 1, parts[found[0]])
+    shown = [r["category"] for r in rows.values() if r["category"]]
+    if shown and not any(same_place(c, f"{name} - {wanted}") for c in shown):
+        raise Incomplete(f"The list shows {shown[0]}, not {wanted}. Check the filter.")
+    return list(rows.values()), "" if whole else f"the site cut off {labels[found[0]]}"
+
+
 def split(page, name, capped, folder: Path):
     """A category over the site's limit, read through its sub-categories: (rows, why it is partial or "")."""
-    chosen = parse_qs(urlsplit(capped.address).fragment).get("categories", [""])[0]
-    parts = [p for p in chosen.split(",") if p]
+    parts = address_parts(capped.address)
     if not parts:
         return capped.rows, "the page address lists no sub-categories"
     print(f"{name}: over the site's limit, so reading its {len(parts)} sub-categories one by one.", flush=True)
     folder.mkdir(exist_ok=True)
-    known = {s for group in STATUSES for s in group.split(",")}
     found, cut = {}, []
     for i, part in enumerate(parts, start=1):
-        label = part.partition("|")[2] or part
-        stem = folder / f"{i}-{re.sub(r'[^a-z0-9-]', '', label)}"
-        rows, whole = read_part(page, name, stem, part, part=f" / {label}")
-        if not whole:
-            whole = True
-            for n, group in enumerate(STATUSES):
-                more, all_read = read_part(page, name, stem.with_name(f"{stem.name}-s{n}"), part, group, tuple(SORTS),
-                                           part=f" / {label} / {group.partition(',')[0]}")
-                rows.update(more)
-                whole = whole and all_read
-            # A status the site added since would be in none of the groups.
-            whole = whole and {re.sub(r"[^a-z]+", "-", r["substatus"].lower()) for r in rows.values()} <= known | {""}
+        rows, whole = read_subcategory(page, name, folder, i, part)
         found.update(rows)
         if not whole:
-            cut.append(label)
+            cut.append(part.partition("|")[2] or part)
     outside = {idea_key(r["url"]): r for r in capped.rows if idea_key(r["url"]) not in found}
     reasons = [f"the site cut off {', '.join(cut)}"] if cut else []
     if outside:
@@ -347,7 +497,8 @@ def split(page, name, capped, folder: Path):
 def pull(page, directory: Path, requested, restart=False):
     """Save each category independently. The caller publishes a snapshot only after all succeed."""
     controls = filter_options(page)
-    names = resolve(controls, requested)
+    # Sub-categories first: a misspelled one is found out only on the site, and should not cost a long list.
+    names = sorted(resolve(controls, requested), key=lambda n: n in controls)
     manifest = directory / "pending.json"
     job = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() and not restart else None
     if job and time.time_ns() - int(job["id"]) > RESUME_HOURS * 3600 * 10**9:
@@ -375,8 +526,21 @@ def pull(page, directory: Path, requested, restart=False):
                 continue
         if i:
             controls = filter_options(page)
+        category, _, area = (name, "", "") if name in controls else name.partition(" - ")
         try:
-            choose(controls, name, page)
+            choose(controls, category, page)
+            if area:
+                try:
+                    data[name], reason = read_named(page, category, area, folder / str(i))
+                except Incomplete:
+                    raise
+                except ValueError:  # no such sub-category: nothing to resume
+                    manifest.unlink()
+                    raise
+                if reason:
+                    data.partial[name] = reason
+                write_json(path, {"done": True, "rows": data[name], "partial": reason})
+                continue
             try:
                 data[name] = collect(page, name, path)
             except Capped as exc:
@@ -385,6 +549,52 @@ def pull(page, directory: Path, requested, restart=False):
                     data.partial[name] = reason
                 write_json(path, {"done": True, "rows": data[name], "partial": reason})
                 print(f"{name}: {len(data[name]):,} ideas in all" + (f". PARTIAL: {reason}." if reason else "."), flush=True)
+        except Refused:
+            raise
         except Incomplete as exc:
             raise Incomplete(f"{name} incomplete. {exc} Rerun the same command to resume.") from exc
     return data
+
+
+# The parser finds nothing until the idea is drawn. Only then are the page's own words worth reading, because an
+# idea or a comment may itself say "try again later".
+READ_IDEA = r"""() => {
+  if (!window.ideaExport) return null;
+  const idea = ideaExport.readIdea(document, location.href);
+  const words = idea ? "" : ideaExport.extractPage(document, true).pageText;
+  return {idea, blocked: /BLOCKED/i.test(words)};
+}""".replace("BLOCKED", BLOCKED)
+
+
+def read_idea(page, url):
+    """One idea with its full text from its own page, or None when the site no longer has it under this address.
+    The parser reads named boxes only: no names, no comments."""
+    page.wait_for_timeout(DELAY * 1000)
+    alive()
+    response = page.goto(url, wait_until="domcontentloaded")
+    if response and response.status in (404, 410):
+        return None
+    if not response or not response.ok:
+        raise Refused(f"The site answered {response.status if response else 'nothing'} for {url}. Wait before you rerun.")
+    add_parser(page)
+    seen = since = None
+    deadline = time.monotonic() + TIMEOUT
+    while time.monotonic() < deadline:
+        alive()
+        address = urlsplit(page.url)
+        # An idea's address ends in its title's words, so "login" means a sign-in page only elsewhere.
+        if address.netloc != "ideas.salesforce.com" or not IDEA_URL.match(page.url) and "login" in address.path.lower():
+            raise Refused("The idea page redirected. Check access.")
+        state = page.evaluate(READ_IDEA)
+        if state is None:  # the page loaded itself again
+            add_parser(page)
+            continue
+        now = state["idea"] or state["blocked"]
+        if now != seen:
+            seen, since = now, time.monotonic()
+        elif state["idea"] and (state["idea"]["text"] or time.monotonic() - since >= SETTLE):
+            return state["idea"] if idea_key(state["idea"]["url"]) == idea_key(url) else None
+        elif state["blocked"] and time.monotonic() - since >= SETTLE:
+            raise Refused(TURNED_AWAY)
+        page.wait_for_timeout(400)
+    raise Incomplete(f"{url} did not show its idea.")
