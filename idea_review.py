@@ -74,8 +74,10 @@ def snapshot(rows, previous, results, now, observed):
             current["title"] = live[key]["title"]
             if live[key]["status"] and live[key]["status"] != old.get("status"):
                 current["substatus"] = live[key]["substatus"]
-        current["snippet"] = live.get(key, {}).get("snippet") or old.get("snippet", "")
+        # A text added to the list later is not a change to the idea, so it must not reset its comparison.
         changed = any(current[k] != old.get(k, "") for k in current)
+        # The full text stays in the local list only; every snapshot would repeat it.
+        current["snippet"] = ie.preview(row.get("text")) or old.get("snippet", "")
         seen = key in live or key in observed or changed
         # An idea outside this run keeps its last comparison, so a Service refresh doesn't erase Sales changes.
         prior = {f"prior_{c}": old.get(c if seen else f"prior_{c}", "") for c in ("points", "status", "substatus")}
@@ -86,7 +88,8 @@ def snapshot(rows, previous, results, now, observed):
     missing = before.keys() - ideas.keys()
     if missing:
         raise ValueError(f"Local CSV is missing {len(missing)} saved ideas. Restore the full list before refreshing.")
-    if results is None and previous and not any(r["seen"] for r in ideas.values()):
+    if results is None and previous and not any(r["seen"] or r["snippet"] != before[k].get("snippet", "")
+                                                for k, r in ideas.items()):
         return previous
     coverage = dict(previous.get("coverage", {}))
     if results is not None:
@@ -118,7 +121,11 @@ def review(cfg, local: Path, results=None):
     if state is not previous:
         # Keep the generated data recoverable even if Excel has the workbook locked.
         if results is not None or observed:
-            ie.save_rows(local, list(state["ideas"].values()))
+            # merge_rows a second time only for the texts, which the snapshot leaves out.
+            pulled = [r for cards in (results or {}).values() for r in cards]
+            texts = {ie.idea_key(r["url"]): {c: r.get(c) or "" for c in ie.TEXT_COLUMNS}
+                     for r in ie.merge_rows(rows, pulled)[0]}
+            ie.save_rows(local, [{**idea, **texts[key]} for key, idea in state["ideas"].items()])
         collector.write_json(directory / "imports.json", imports)
         collector.write_json(history / (now.replace(":", "") + ".json"), state)
         if results is not None:

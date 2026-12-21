@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "IdeaExchange list to CSV",
-  "description": "Saves the ideas on the open IdeaExchange list page to a CSV file when you click Export; asked for more, it clicks the page's View more results button for you. Copyright (c) 2026 Sean R Fulton. All rights reserved.",
-  "version": "1.2.0",
+  "description": "Saves the ideas on the open IdeaExchange list page to a CSV file when you click Export, or the open idea with its full text. Asked for more ideas, it clicks the page's View more results button for you. Copyright (c) 2026 Sean R Fulton. All rights reserved.",
+  "version": "1.3.0",
   "minimum_chrome_version": "120",
-  "action": { "default_popup": "popup.html", "default_title": "Export this list page" },
+  "action": { "default_popup": "popup.html", "default_title": "Export this page" },
   "permissions": ["scripting"],
   "host_permissions": ["https://ideas.salesforce.com/*"]
 }

@@ -391,7 +391,7 @@ For IdeaExchange, make a file `data/ideaexchange.csv` with these columns (the fi
 title,url,points,votes,status,posted_date,comments,substatus
 ```
 
-Two more columns are optional: `category`, and `votes_estimated` (`yes` when the votes are points / 10). You don't need to type ideas by hand: see "Add ideas with the Chrome extension" below.
+Four more columns are optional: `category`, `votes_estimated` (`yes` when the votes are points / 10), `text` (what the idea says) and `text_status` (`full` or `cut off`). You don't need to type ideas by hand: see "Add ideas with the Chrome extension" below.
 
 One idea per line. `votes` is the score: the vote count shown on the idea's own page (roughly 1 vote = 10 points; the site's count is not exactly points / 10). `status` is the main status the site shows (Open, In Development, Delivered, Archived); it drives the ranking through `scoring.status_weights`, where Delivered, Archived and Not Planned count a quarter. `substatus` is the site's second status line (Partial, Not Planned, Complete, Building, Submitted, Never, On Roadmap, Beta Testing); it is printed under the row and never changes the weight. The column may be left out of an older file. Leave a cell empty if the site does not show it.
 
@@ -419,7 +419,7 @@ Start-Process .\data\ideaexchange\IdeaExchange.xlsx
 This works offline. It uses the full list on this PC, adds new extension files from the configured Downloads folder and writes a private workbook. A fresh clone starts with the 30 starter ideas from the public list. The workbook is written by XlsxWriter, a free Python library in `requirements.txt`. If the command says it is missing, run `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` once. No AI app is needed.
 
 - **Overview** shows coverage, changes and shortlist counts by product, starting with Sales and Service. Blank browser dates mean only saved files are available.
-- On **Ideas**, use the column filters to pick products, include Open or partially delivered requests, show new ideas and status changes, or sort Point change largest first. Each View idea link opens the original request. Snippets appear when available from a browser pull.
+- On **Ideas**, use the column filters to pick products, include Open or partially delivered requests, show new ideas and status changes, or sort Point change largest first. Each View idea link opens the original request. Snippets show the first 200 characters of the saved idea text, when there is one.
 - Enter decisions and plain-text notes in **Decision** and **Notes**. Filter Decision to Shortlist for your picks. Save before closing. These two columns follow each idea ID across refreshes. Other edits, extra sheets and custom formatting are replaced. Leave the Ideas sheet, column names and IDs intact.
 - The first snapshot is the baseline. New means first observed here. Changes compare against the previous observation for that idea. A blank change means no comparison is available. Rebuilding without new data keeps the last comparison.
 
@@ -459,7 +459,7 @@ $env:PPF_TEST_IDEAS_BROWSER = '1'
 
 ### Add ideas with the Chrome extension
 
-The small extension in `extension/` saves the ideas on an open IdeaExchange list page to a CSV file. It works only on ideas.salesforce.com and only when you click Export. Type how many ideas you want (any positive whole number) and it clicks the page's **View more results** button for you, one click every 3 seconds, until the list holds that many. It never opens an idea or searches the site by itself. The same Salesforce restrictions apply to the extension.
+The small extension in `extension/` saves the ideas on an open IdeaExchange list page to a CSV file, or one open idea with its full text. It works only on ideas.salesforce.com and only when you click its button. Type how many ideas you want (any positive whole number) and it clicks the page's **View more results** button for you, one click every 3 seconds, until the list holds that many. It never opens an idea or searches the site by itself. The same Salesforce restrictions apply to the extension.
 
 Load it once:
 
@@ -476,6 +476,15 @@ Export a page:
 4. Wait while it loads (about 5 seconds per 50 ideas). You can close the popup: the file still saves. **Stop and save what is loaded** ends early. If the list runs out first, it saves what there is and says so.
 5. The file `ideaexchange-export-<date>-<time>.csv` goes to your Downloads folder. Leave its name as it is.
 
+The file has each idea's text, but the list page shows only its first 200 characters. The `text_status` column says `cut off` when there is more and `full` when that is all of it. A short text whose author ended it with "..." is marked `cut off` too, because the page looks the same.
+
+Save one idea with its full text:
+
+1. Open the idea's own page and wait until its text shows.
+2. Click the extension, then **Save this idea**.
+
+The popup says how many characters it saved. The file has the title, link, category, status, points, posted date and full text. Names, comments and Salesforce's update are left out.
+
 After you change the extension's files, open `chrome://extensions` and click its reload arrow.
 
 The next search with `ie` reads the new files by itself. To keep the ideas for good, write them into the full list, `data/ideaexchange_local.csv`; after that you can delete the exports:
@@ -486,7 +495,7 @@ python import_ideaexchange.py --merge
 
 The full list stays on this PC only: Git ignores it, because the repo is public. The first merge starts it from `data/ideaexchange.csv`, the 30 starter ideas that tests and a fresh copy of the repo use. Every search with `ie` prints `IdeaExchange: searched N of about 48,803 ideas.`, and adds a WARNING if the full list is missing, so a search that saw only the starter ideas never looks like a real "nothing found". `python ppf.py doctor` shows the same count.
 
-An idea is kept once, however often you export it. Your real vote counts stay; ideas from a list page get votes = points / 10, marked as estimated. Points change all year, so export again about every 4 months, or before a question that leans on them. If Chrome saves files somewhere else, change `ideaexchange.exports_dir` in `config.yaml`.
+An idea is kept once, however often you export it. Your real vote counts stay; ideas from a list page get votes = points / 10, marked as estimated. A cut-off text never replaces a full one, and exports made before the text columns existed still work. Searches still match titles only. Points change all year, so export again about every 4 months, or before a question that leans on them. If Chrome saves files somewhere else, change `ideaexchange.exports_dir` in `config.yaml`.
 
 An idea Salesforce marks Delivered with the sub-status Partial shows as **Partial**: only part of it shipped, so it sinks half as far as a fully delivered idea and can still be Strong.
 
@@ -546,7 +555,7 @@ collect_reddit.py        Reddit collector and search source, via the Arctic Shif
 collect_bluesky.py       Bluesky collector and search source, via the public Bluesky API (no key)
 collect_youtube.py       YouTube comments collector and search source, via YouTube Data API v3 (free key)
 collect_appstore.py      App Store customer reviews collector and search source, via Apple's public iTunes Search API and review feed (no key)
-extension/               Chrome extension that exports an open IdeaExchange list page to CSV
+extension/               Chrome extension that exports an open IdeaExchange list page, or one open idea with its full text, to CSV
 import_ideaexchange.py   IdeaExchange: local search straight from the CSV, and the CSV importer for sweep mode
 merge_and_score.py       dedupe, normalize, weight, label, write ranked.csv
 docs/skill/              the Claude skill: SKILL.md plus references/ (copy the folder to ~/.claude/skills/pain-point-finder/)

@@ -9,6 +9,7 @@ We do not scrape IdeaExchange. You make data/ideaexchange.csv yourself with thes
 
 1 vote = 10 points on IdeaExchange. `votes` is the score. If a row has points but no votes,
 votes is derived as points / 10 and the row is logged, so nothing is silently guessed.
+Optional columns `text` and `text_status` (full or cut off) hold what the idea says (issue #118).
 Optional columns from the Chrome extension's list exports (issue #102, extension/): `category`, and
 `votes_estimated` (yes when votes is points / 10, because the list page shows no vote count).
 `substatus` is optional (issue #31): the site's second status line (Partial, Not Planned, Complete,
@@ -63,7 +64,12 @@ MATCH_WORDS_LABEL = "IdeaExchange"
 REQUIRED_COLUMNS = ["title", "url", "points", "votes", "status", "posted_date", "comments"]
 OPTIONAL_COLUMNS = ["substatus", "category", "votes_estimated"]
 # What the Chrome extension writes (extension/extract.js COLUMNS), and the files it makes.
-EXPORT_COLUMNS = ["title", "url", "points", "status", "substatus", "posted_date", "category"]
+# `text_status` says whether `text` is the whole idea ("full", from an idea page or a short list text) or the
+# list's first 200 characters ("cut off"). Exports made before issue #118 have no text columns.
+TEXT_COLUMNS = ["text", "text_status"]
+OLD_EXPORT_COLUMNS = ["title", "url", "points", "status", "substatus", "posted_date", "category"]
+EXPORT_COLUMNS = OLD_EXPORT_COLUMNS + TEXT_COLUMNS
+FULL, CUT_OFF = "full", "cut off"
 EXPORT_GLOB = "ideaexchange-export-*.csv"
 POOL_SIZE = "48,803"  # ideas on the site, counted 2026-12-17 (docs/sources.md)
 IDEA_URL = re.compile(r"^https://ideas\.salesforce\.com/s/idea/([a-zA-Z0-9]{15,18})(?=[/?#]|$)")
@@ -215,7 +221,7 @@ def read_export(path: Path) -> list[dict[str, str]]:
     on ideas.salesforce.com, or that has no title, is logged and left out."""
     with open(path, encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
-        if list(reader.fieldnames or []) != EXPORT_COLUMNS:
+        if list(reader.fieldnames or []) not in (EXPORT_COLUMNS, OLD_EXPORT_COLUMNS):
             raise ValueError(f"not an export of the extension; expected the columns {EXPORT_COLUMNS}")
         rows = []
         for line_no, raw in enumerate(reader, start=2):
@@ -235,10 +241,29 @@ def idea_key(url: str) -> str:
     return m.group(1)[:15] if m else (url or "").strip()
 
 
+def keep_text(row: dict, text: str, status: str = "") -> None:
+    """Put a newly read idea text into the row (issue #118). An empty text changes nothing, a cut-off text never
+    replaces a full one, and the same words without their line breaks don't replace the text that has them.
+    Without a status, a text that ends in "..." is taken as cut off, as in extension/extract.js."""
+    text = (text or "").strip()
+    old = row.get("text") or ""
+    status = status if status in (FULL, CUT_OFF) else CUT_OFF if text.endswith(("...", "\u2026")) else FULL
+    if not text or (old and row.get("text_status") == FULL and (status == CUT_OFF or old.split() == text.split())):
+        return
+    row["text"], row["text_status"] = text, status
+
+
+def preview(text: str) -> str:
+    """The text as the list page shows it: one line, 200 characters and "..." when it is longer."""
+    line = " ".join((text or "").split())
+    return line if len(line) <= 203 else line[:200] + "..."
+
+
 def merge_rows(rows: list[dict], exported: list[dict]) -> tuple[list[dict], int, int]:
     """CSV rows plus one export's rows: (rows, added, updated). One row per idea. A real vote count is never
     replaced; a new row, or one whose votes were an estimate, gets points / 10 and votes_estimated = yes.
-    Points, status, sub-status and category follow the export, the newer reading; an empty cell changes nothing."""
+    Points, status, sub-status and category follow the export, the newer reading; an empty cell changes nothing.
+    keep_text() decides on the text."""
     merged = [dict(r) for r in rows]
     by_key = {idea_key(r.get("url", "")): r for r in merged}
     added = updated = 0
@@ -254,6 +279,8 @@ def merge_rows(rows: list[dict], exported: list[dict]) -> tuple[list[dict], int,
         for c in ("points", "status", "substatus", "category"):
             if new[c]:
                 row[c] = new[c]
+        # `snippet` is the name in browser pulls saved before issue #118.
+        keep_text(row, new.get("text") or new.get("snippet") or "", new.get("text_status") or "")
         if not row.get("posted_date"):
             row["posted_date"] = new["posted_date"]
         points = to_int(row.get("points", ""))
@@ -282,7 +309,7 @@ def save_rows(csv_path: Path, rows: list[dict]) -> None:
     rows.sort(key=lambda r: (-(to_int(r.get("points", "")) or 0), r.get("url", "")))
     tmp = csv_path.with_name(csv_path.name + ".tmp")
     with open(tmp, "w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, REQUIRED_COLUMNS + OPTIONAL_COLUMNS, restval="", extrasaction="ignore", lineterminator="\n")
+        w = csv.DictWriter(f, REQUIRED_COLUMNS + OPTIONAL_COLUMNS + TEXT_COLUMNS, restval="", extrasaction="ignore", lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
     os.replace(tmp, csv_path)

@@ -96,6 +96,25 @@ try {
   await open("https://ideas.salesforce.com/s/search?nobutton");
   answer.noButton = (await exportNow("7")).message;
 
+  html = readFileSync(join(here, "idea_page.html"), "utf8");
+  const ideaUrl = "https://ideas.salesforce.com/s/idea/a0BMADEUP000001AAA/made-up-sort-the-sock-drawer";
+  await open(ideaUrl);
+  answer.ideaPopup = { want: await popup.isVisible("#want"), button: await popup.textContent("#export") };
+  await ui("idea");
+  const ideaBefore = await page.content();
+  const [ideaFile] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), popup.click("#export")]);
+  await popup.waitForFunction(() => !document.getElementById("export").disabled);
+  answer.idea = { name: ideaFile.suggestedFilename(), path: join(out, "idea.csv"), message: await popup.textContent("#result"),
+                  pageUnchanged: ideaBefore === await page.content(), address: page.url() === ideaUrl };
+  await ideaFile.saveAs(answer.idea.path);
+  await ui("idea-saved");
+
+  html = "<!doctype html><title>Idea</title><p>Loading</p>";
+  await open(ideaUrl);
+  await popup.click("#export");
+  await popup.waitForFunction(() => !document.getElementById("export").disabled);
+  answer.ideaNotShown = await popup.textContent("#result");
+
   html = "<!doctype html><title>Ideas</title><p>Loading</p>";
   await open("https://ideas.salesforce.com/s/search?empty");
   await popup.click("#export");

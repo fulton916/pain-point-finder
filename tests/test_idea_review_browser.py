@@ -69,7 +69,7 @@ class OfflineChrome(unittest.TestCase):
         result = browser.pull(self.page, self.directory, ["sales", "Service"])
         self.assertEqual(list(result), ["Sales", "Service"])
         self.assertEqual(len(result["Service"]), 4)
-        self.assertEqual(result["Sales"][3]["snippet"], "This is the sample description for item 3.")
+        self.assertEqual(result["Sales"][3]["text"], "This is the sample description for item 3.")
         self.assertEqual(result["Service"][0]["points"], "0")
         self.assertEqual(result["Service"][0]["substatus"], "Partial")
         self.assertNotIn("Test Person", str(result))
@@ -119,7 +119,7 @@ class OfflineChrome(unittest.TestCase):
         controls = browser.filter_options(self.page)
         browser.choose(controls, "Sales", self.page)
         row = browser.batch(self.page, "Sales", 0)["rows"][0]
-        self.assertEqual(row["snippet"], "This is the sample description for item 0.")
+        self.assertEqual(row["text"], "This is the sample description for item 0.")
 
     def test_limit_words_inside_an_idea_do_not_stop_the_pull(self):
         self.html = self.html.replace("This is the sample", "Try again later. Showing the first result. This is the sample")

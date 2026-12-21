@@ -4,7 +4,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Export IdeaExchange list</title>
+<title>Export from IdeaExchange</title>
 <style>
   :root { color-scheme: light dark; --bg: #fff; --text: #1d1d1f; --soft: #56565c; --btn: #0b5cab; --btn-hover: #094a8a; --btn-text: #fff; --bad: #a61b1b; }
   @media (prefers-color-scheme: dark) {
@@ -31,9 +31,9 @@
 </style>
 </head>
 <body>
-<h1>Export this list page</h1>
+<h1 id="heading">Export this list page</h1>
 <p id="hint">Saves the ideas on this page to a CSV file in your Downloads folder.</p>
-<label for="want">How many ideas <span>(empty: the ones shown now)</span></label>
+<label for="want" id="wantLabel">How many ideas <span>(empty: the ones shown now)</span></label>
 <input id="want" type="number" inputmode="numeric" min="1" step="1" placeholder="for example 155">
 <button id="export" type="button">Export</button>
 <button id="stop" type="button" hidden>Stop and save what is loaded</button>
