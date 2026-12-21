@@ -20,14 +20,12 @@ WORKBOOK = "IdeaExchange.xlsx"
 
 
 def add_commands(sub):
-    parser = sub.add_parser("ideas", help="review saved IdeaExchange ideas in Excel or refresh authorized lists")
+    parser = sub.add_parser("ideas", help="review saved IdeaExchange ideas in Excel or refresh from the site")
     parser.add_argument("action", choices=("review", "categories", "refresh"), nargs="?", default="review",
-                        help="review works entirely offline (default)")
+                        help="review saved files offline (default), list categories in Chrome, or refresh from the site")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--categories", nargs="+", metavar="NAME", help='e.g. Sales Service "Tableau & Analytics"')
     group.add_argument("--all", action="store_true", help="include every product category on the site")
-    parser.add_argument("--authorized", action="store_true",
-                        help="confirm prior written Salesforce permission for automated collection and storage")
     parser.add_argument("--restart", action="store_true", help="start a new pull instead of resuming the pending one")
     parser.set_defaults(func=run)
 
@@ -141,7 +139,7 @@ def run(args: argparse.Namespace, cfg: dict) -> int:
         if args.action == "review":
             review(cfg, local)
             return 0
-        with collector.browser(args.authorized) as page:
+        with collector.browser() as page:
             if args.action == "categories":
                 print("\n".join(collector.filter_options(page)))
                 return 0

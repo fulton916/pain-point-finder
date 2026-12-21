@@ -510,7 +510,7 @@ appstore:
 
 ideaexchange:
   csv_path: data/ideaexchange.csv
-  # Used only by an explicitly authorized "ppf.py ideas refresh".
+  # Default products for "ppf.py ideas refresh". Local reviews do not open Chrome.
   categories: [Sales, Service]
   # Clearly labeled made-up rows used only to test the importer.
   sample_csv_path: data/ideaexchange.sample.csv

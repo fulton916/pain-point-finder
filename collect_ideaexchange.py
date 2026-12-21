@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Sean R Fulton. All rights reserved. No permission is granted to use, copy, modify,
 # or distribute this software without written permission.
 
-"""Drive the visible IdeaExchange list for an authorized refresh. Never called by search or doctor."""
+"""Drive the visible IdeaExchange list for explicit browser commands. Never called by search or doctor."""
 
 from __future__ import annotations
 
@@ -33,10 +33,7 @@ def write_json(path, value):
 
 
 @contextmanager
-def browser(authorized):
-    if not authorized:
-        raise ValueError("Live collection is off. Only use --authorized with Salesforce's prior written "
-                         "permission for automated collection and storage. For local Excel use ppf.py ideas review.")
+def browser():
     try:
         from playwright.sync_api import sync_playwright, Error
     except ImportError:

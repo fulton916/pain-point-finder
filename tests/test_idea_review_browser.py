@@ -10,6 +10,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 import collect_ideaexchange as browser
+import idea_review
+import import_ideaexchange as ie
+import ppf
 from common import ROOT
 
 try:
@@ -40,6 +43,23 @@ class OfflineChrome(unittest.TestCase):
         self.directory = Path(tmp.name)
         self.enterContext(patch.object(browser, "DELAY", 0))
         self.enterContext(patch.object(browser, "TIMEOUT", 3))
+
+    def test_refresh_command_drives_chrome_without_extra_flags(self):
+        # Run the actual CLI and browser context manager with the same network-isolated page as the other tests.
+        starter = self.directory / "starter.csv"
+        local = self.directory / "saved.csv"
+        starter.write_text(",".join(ie.REQUIRED_COLUMNS) + "\n", encoding="utf-8")
+        cfg = {"ideaexchange": {"csv_path": str(starter), "categories": ["Sales", "Service"]}}
+        with patch.dict(os.environ, PPF_IE_LOCAL_CSV=str(local), PPF_IE_EXPORTS_DIR=""), \
+                patch.object(ppf.common, "load_config", return_value=cfg), \
+                patch("playwright.sync_api.sync_playwright") as driver, \
+                patch.object(idea_review, "runtime"), patch.object(idea_review, "review") as publish:
+            chrome = driver.return_value.__enter__.return_value.chromium.launch.return_value
+            chrome.new_page.return_value = self.page
+            self.assertEqual(ppf.main(["ideas", "refresh"]), 0)
+            chrome.close.assert_called_once_with()
+        results = publish.call_args.args[2]
+        self.assertEqual({name: len(rows) for name, rows in results.items()}, {"Sales": 4, "Service": 4})
 
     def test_filter_paging_snippets_and_completed_checkpoint(self):
         self.assertEqual(list(browser.filter_options(self.page)), ["Sales", "Service", "Sample cloud"])

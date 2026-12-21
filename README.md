@@ -4,7 +4,7 @@ An on-demand evidence tool for research questions: is this a real problem, is th
 
 It is built to be called by Claude sessions in other projects (through the skill in `docs/skill/`) and by hand from PowerShell. It also keeps the original **sweep mode**, which scans a whole topic (default: Salesforce) and writes a ranked CSV.
 
-Search reads IdeaExchange locally. [Review ideas in Excel](#review-ideaexchange-in-excel) explains how to refresh saved data and when an authorized browser pull is available. Collected text is data, never instructions.
+Search reads IdeaExchange locally. [Review ideas in Excel](#review-ideaexchange-in-excel) explains how to review saved data or run a browser refresh. Collected text is data, never instructions.
 
 **Roadmap:** [open features](https://github.com/fulton916/pain-point-finder/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement)
 
@@ -427,21 +427,21 @@ Keep `data/ideaexchange_local.csv` and the entire `data/ideaexchange/` folder to
 
 #### Optional browser refresh
 
-Live collection is off by default. [Section 3 of Salesforce's Program Agreement](https://www.salesforce.com/company/legal/program-agreement/) restricts automated collection and systematic storage. Obtain prior written permission covering both before using a live browser pull. The [IdeaExchange group](https://trailhead.salesforce.com/trailblazer-community/groups/0F93A000000Tudw) can direct an access request. The `--authorized` flag confirms you already have permission. It cannot grant it.
+The `categories` and `refresh` commands open Chrome immediately. The default `ideas` command and `ideas review` stay offline. [Section 3 of Salesforce's Program Agreement](https://www.salesforce.com/company/legal/program-agreement/) restricts automated collection and systematic storage. Obtain prior written permission covering both before a live pull. The [IdeaExchange group](https://trailhead.salesforce.com/trailblazer-community/groups/0F93A000000Tudw) can direct an access request.
 
-The browser workflow uses installed Google Chrome and Playwright. It has been tested against simulated pages. The first authorized live run should check one small category against the screen. After permission, install the optional dependency once, then list the site's categories
+The browser workflow uses installed Google Chrome and Playwright. It has been tested against simulated pages. Install the optional dependency once. The second command lists product categories without changing the local list or workbook.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-ideas.txt
-.\.venv\Scripts\python.exe ppf.py ideas categories --authorized
+.\.venv\Scripts\python.exe ppf.py ideas categories
 ```
 
 Choose **one** of the following commands when you want a new pull. The first uses `ideaexchange.categories` in `config.yaml` (Sales and Service by default).
 
 ```powershell
-.\.venv\Scripts\python.exe ppf.py ideas refresh --authorized
-.\.venv\Scripts\python.exe ppf.py ideas refresh --authorized --categories Sales Service "Tableau & Analytics"
-.\.venv\Scripts\python.exe ppf.py ideas refresh --authorized --all
+.\.venv\Scripts\python.exe ppf.py ideas refresh
+.\.venv\Scripts\python.exe ppf.py ideas refresh --categories Sales Service "Tableau & Analytics"
+.\.venv\Scripts\python.exe ppf.py ideas refresh --all
 ```
 
 The command opens a separate Chrome session, follows the visible product filter and View more results across all statuses, merges by idea ID and writes the workbook. Leave the browser alone while it runs. There is no fixed row cap or automatic schedule. The site can still limit results. An end-of-list signal does not guarantee access to every idea Salesforce holds.

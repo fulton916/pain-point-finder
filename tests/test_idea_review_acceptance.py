@@ -3,9 +3,11 @@
 
 """Acceptance tests for #110. Private files, checkpoints and images live in a temporary folder."""
 import csv
+import io
 import os
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
@@ -54,22 +56,33 @@ class Review(unittest.TestCase):
         review.review(self.cfg, self.local, data)
         return self.publish.call_args.args[1]
 
-    def test_no_browser_without_consent(self):
-        for action in ("refresh", "categories"):
-            with self.assertRaisesRegex(ValueError, "prior written permission"):
-                with collector.browser(False):
-                    self.fail("browser started")
+    def test_default_and_explicit_review_stay_offline(self):
         with patch.object(collector, "browser", side_effect=AssertionError("went online")):
-            self.assertEqual(review.run(ppf.build_parser().parse_args(["ideas"]), self.cfg), 0)
+            for command in (["ideas"], ["ideas", "review"]):
+                self.assertEqual(review.run(ppf.build_parser().parse_args(command), self.cfg), 0)
         self.assertFalse(self.local.exists(), "starter rows must not suppress the missing full list warning")
 
+    def test_categories_opens_browser_directly_without_saving(self):
+        output = io.StringIO()
+        with patch.object(collector, "browser", autospec=True) as launch, \
+                patch.object(collector, "filter_options", return_value={"Sales": None, "Service": None}) as options, \
+                redirect_stdout(output):
+            args = ppf.build_parser().parse_args(["ideas", "categories"])
+            self.assertEqual(review.run(args, self.cfg), 0)
+        launch.assert_called_once_with()
+        options.assert_called_once_with(launch.return_value.__enter__.return_value)
+        self.assertEqual(output.getvalue().splitlines(), ["Sales", "Service"])
+        self.assertFalse(self.private.exists())
+        self.publish.assert_not_called()
+
     def test_sales_service_defaults_and_arbitrary_or_all_products(self):
-        with patch.object(collector, "browser"), patch.object(review, "runtime"), \
+        with patch.object(collector, "browser", autospec=True) as launch, patch.object(review, "runtime"), \
                 patch.object(collector, "pull", return_value={}) as pull:
             for flags, expected in [([], ["Sales", "Service"]), (["--categories", "Another product"], ["Another product"]),
                                     (["--all"], None)]:
-                args = ppf.build_parser().parse_args(["ideas", "refresh", "--authorized", *flags])
+                args = ppf.build_parser().parse_args(["ideas", "refresh", *flags])
                 self.assertEqual(review.run(args, self.cfg), 0)
+                launch.assert_called_with()
                 self.assertEqual(pull.call_args.args[2], expected)
         self.assertEqual(collector.resolve(["Sales", "Other"], ["sales", "SALES"]), ["Sales"])
         self.assertEqual(collector.resolve(["Sales", "Other"], None), ["Sales", "Other"])
@@ -121,7 +134,7 @@ class Review(unittest.TestCase):
                 collector.check_end({"total": total, "shown": shown}, count, False)
         with patch.object(collector, "browser"), patch.object(review, "runtime"), \
                 patch.object(collector, "pull", side_effect=collector.Incomplete("Service incomplete")):
-            args = ppf.build_parser().parse_args(["ideas", "refresh", "--authorized"])
+            args = ppf.build_parser().parse_args(["ideas", "refresh"])
             with self.assertLogs("ppf", "ERROR"):
                 self.assertEqual(review.run(args, self.cfg), 2)
         self.assertFalse(self.local.exists())
