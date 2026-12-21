@@ -156,6 +156,41 @@ class Review(unittest.TestCase):
         self.assertEqual([idea[c] for c in ("points", "status", "substatus", "category")],
                          ["50", "Open", "Submitted", "Sales - Accounts"])
 
+    def test_odd_notes_and_links_survive_a_rebuild(self):
+        state = self.refresh()
+        state["ideas"][key(1)]["url"] += '?q="x"'
+        edits = {key(1): ["Pass", "a\r\nb _x000D_ c"], key(2): ["", " =1+1 "]}
+        excel.render(self.book, state, edits)
+        self.assertEqual(excel.reviews(self.book), edits)
+        with ZipFile(self.book) as book:
+            self.assertNotIn("?q=", book.read("xl/worksheets/sheet2.xml").decode())
+
+    def test_refreshing_one_product_keeps_the_changes_of_another(self):
+        self.refresh({"Sales": [card(1, 90, "Delivered", "Complete"), card(3)]})
+        ideas = self.refresh({"Service": [card(2, 60, category="Service")]})["ideas"]
+        self.assertEqual((ideas[key(1)]["prior_points"], ideas[key(1)]["prior_status"]), ("50", "Open"))
+        self.assertTrue(ideas[key(3)]["new"])
+        self.assertEqual(ideas[key(2)]["prior_points"], "50")
+        ideas = self.refresh({"Sales": [card(1, 90, "Delivered", "Complete"), card(3)]})["ideas"]
+        self.assertEqual(ideas[key(1)]["prior_points"], "90")
+        self.assertFalse(ideas[key(3)]["new"])
+
+    def test_unfinished_pull_is_resumed_only_within_a_day(self):
+        self.private.mkdir()
+        for hours, expected in ((1, ["old"]), (25, ["fresh"])):
+            job = str(collector.time.time_ns() - hours * 3600 * 10**9)
+            collector.write_json(self.private / "pending.json", {"categories": ["Sales"], "id": job})
+            folder = self.private / "checkpoints" / job
+            folder.mkdir(parents=True)
+            collector.write_json(folder / "0.json", {"done": True, "rows": ["old"]})
+            with patch.object(collector, "filter_options", return_value={"Sales": None}), \
+                    patch.object(collector, "choose"), patch.object(collector, "collect", return_value=["fresh"]):
+                self.assertEqual(collector.pull(None, self.private, ["Sales"]), {"Sales": expected})
+
+    def test_an_impossible_date_leaves_the_cell_empty(self):
+        self.assertIsNone(excel.day("2012-02-31"))
+        self.assertEqual(excel.day("2012-02-29T10:00:00-05:00").day, 29)
+
     def test_repeated_download_with_new_timestamp_does_not_erase_changes(self):
         self.refresh()
         self.export(card(3))

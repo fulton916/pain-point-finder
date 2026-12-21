@@ -446,7 +446,7 @@ Choose **one** of the following commands when you want a new pull. The first use
 
 The command opens a separate Chrome session, follows the visible product filter and View more results across all statuses, merges by idea ID and writes the workbook. Leave the browser alone while it runs. There is no fixed row cap or automatic schedule. The site can still limit results. An end-of-list signal does not guarantee access to every idea Salesforce holds.
 
-If interrupted, rerun the same command. Completed categories are reused. A partially loaded list must replay its page clicks to reach the saved IDs because the site has no supported resume link. Use `--restart` to discard the pending selection and begin another pull. An uncertain end, timeout or changed list reports incomplete coverage and leaves the previous review available. See [the collection notes](docs/sources.md#ideaexchange-review-and-browser-collection-110).
+If interrupted, rerun the same command within 24 hours. Completed categories are reused. After that the pull starts over, so old points are never saved as today's. A partially loaded list must replay its page clicks to reach the saved IDs because the site has no supported resume link. Use `--restart` to discard the pending selection and begin another pull. An uncertain end, timeout or changed list reports incomplete coverage and leaves the previous review available. See [the collection notes](docs/sources.md#ideaexchange-review-and-browser-collection-110).
 
 The Excel tests run with the normal suite. To run the optional offline browser tests, use the following in a PowerShell session with the browser dependency installed. The tests serve simulated pages, block external requests and use temporary workbooks.
 

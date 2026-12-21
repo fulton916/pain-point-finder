@@ -19,6 +19,7 @@ SEARCH = "https://ideas.salesforce.com/s/search"
 CATEGORY = re.compile(r"^(?:product\s+)?categor(?:y|ies)(?:\s*\(\d+\))?\s*:?$", re.I)
 TIMEOUT = 20
 DELAY = 3
+RESUME_HOURS = 24  # older saved progress would be recorded as today's points and statuses
 SETTLE = 5  # an idea still missing a field this long after the list stopped changing is kept as it is
 EXTRACTOR = ROOT / "extension" / "extract.js"
 
@@ -239,8 +240,11 @@ def pull(page, directory: Path, requested, restart=False):
     controls = filter_options(page)
     names = resolve(controls, requested)
     manifest = directory / "pending.json"
-    if manifest.exists() and not restart:
-        job = json.loads(manifest.read_text(encoding="utf-8"))
+    job = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() and not restart else None
+    if job and time.time_ns() - int(job["id"]) > RESUME_HOURS * 3600 * 10**9:
+        print(f"The unfinished refresh is more than {RESUME_HOURS} hours old, so this one starts over.")
+        job = None
+    if job:
         if job["categories"] != names:
             raise ValueError(f"An unfinished refresh covers {', '.join(job['categories'])}. "
                              "Resume those categories or pass --restart.")

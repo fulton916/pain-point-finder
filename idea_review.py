@@ -77,10 +77,10 @@ def snapshot(rows, previous, results, now, observed):
         current["snippet"] = live.get(key, {}).get("snippet") or old.get("snippet", "")
         changed = any(current[k] != old.get(k, "") for k in current)
         seen = key in live or key in observed or changed
-        current.update(first=old.get("first", now), last=now if seen else old["last"],
-                       seen=seen, new=bool(previous and not old), prior_points=old.get("points", "") if seen else "",
-                       prior_status=old.get("status", "") if seen else "",
-                       prior_substatus=old.get("substatus", "") if seen else "")
+        # An idea outside this run keeps its last comparison, so a Service refresh doesn't erase Sales changes.
+        prior = {f"prior_{c}": old.get(c if seen else f"prior_{c}", "") for c in ("points", "status", "substatus")}
+        current.update(first=old.get("first", now), last=now if seen else old["last"], seen=seen,
+                       new=bool(previous and not old) if seen else old["new"], **prior)
         ideas[key] = current
     # A lost, stale or restored CSV must not silently remove the review history.
     missing = before.keys() - ideas.keys()
@@ -124,7 +124,7 @@ def review(cfg, local: Path, results=None):
             (directory / "pending.json").unlink(missing_ok=True)
     publish(workbook, state)
     print(f"{len(state['ideas']):,} saved ideas. {sum(r['new'] for r in state['ideas'].values()):,} "
-          f"new in the latest snapshot.\n{workbook}")
+          f"marked new.\n{workbook}")
     if (directory / "pending.json").exists():
         print("A browser pull is incomplete. The workbook shows the last saved data.")
 

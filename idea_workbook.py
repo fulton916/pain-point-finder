@@ -15,6 +15,9 @@ from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
+from import_ideaexchange import IDEA_URL
+
+IDEA_LINK = "https://ideas.salesforce.com/s/idea/"
 SHEET = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 
@@ -29,7 +32,9 @@ def runtime():
 
 
 def rich_text(node):
-    return "".join(e.text or "" for e in node.iter(SHEET + "t"))
+    text = "".join(e.text or "" for e in node.iter(SHEET + "t"))
+    # Excel stores a control character as _x000D_; XlsxWriter writes it back the same way.
+    return re.sub(r"_x([0-9A-Fa-f]{4})_", lambda m: chr(int(m.group(1), 16)), text)
 
 
 def reviews(path):
@@ -92,7 +97,10 @@ def number(value):
 
 
 def day(text):
-    return datetime.strptime(text[:10], "%Y-%m-%d") if re.match(r"\d{4}-\d\d-\d\d", text or "") else None
+    try:
+        return datetime.strptime((text or "")[:10], "%Y-%m-%d")
+    except ValueError:
+        return None
 
 
 def priority(product):
@@ -129,7 +137,7 @@ def idea_rows(state, edits):
                      "New": "Yes" if r["new"] else "",
                      "Status change": f"{before} to {after}" if before and before != after else "",
                      "Prior points": prior, "Last seen": day(r["last"]), "Posted": day(r["posted_date"]),
-                     "First seen": day(r["first"]), "Snippet": r["snippet"], "Link": r["url"], "Idea ID": key})
+                     "First seen": day(r["first"]), "Snippet": r["snippet"], "Link": IDEA_LINK + IDEA_URL.match(r["url"]).group(1), "Idea ID": key})
     rows.sort(key=lambda r: (priority(r["Product"]), -1 * (r["Points"] if r["Points"] is not None else -1),
                              r["Idea"].casefold()))
     return rows
@@ -146,7 +154,7 @@ def render(path, state, edits):
         cell = {"valign": "vcenter", "text_wrap": True}
         formats = {"text": style(**cell), "number": style(num_format="#,##0", **cell),
                    "change": style(num_format="+#,##0;-#,##0;0", **cell), "date": style(num_format="mmm d, yyyy", **cell),
-                   "edit": style(bg_color="#FFF4D6", **cell), "link": style(blue, bold=True, **cell)}
+                   "edit": style(bg_color="#FFF4D6", num_format="@", **cell), "link": style(blue, bold=True, **cell)}
         header = style("#FFFFFF", bold=True, bg_color=navy, align="center", **cell)
         title, note = style(navy, 15, bold=True), style(gray)
         summary, sheet = book.add_worksheet("Overview"), book.add_worksheet("Ideas")
