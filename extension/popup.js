@@ -2,7 +2,7 @@
 // or distribute this software without written permission.
 
 // The popup. Nothing runs before Sean clicks Export. Asked for more ideas than the page shows, the page clicks
-// its own "Show more" button every few seconds (extract.js), and keeps going if this popup closes.
+// its own "View more results" button every few seconds (extract.js), and keeps going if this popup closes.
 const LIST_PAGE = /^https:\/\/ideas\.salesforce\.com\/s\/search(?=[/?#]|$)/;
 const $ = (id) => document.getElementById(id);
 const button = $("export");
