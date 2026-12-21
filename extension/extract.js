@@ -87,15 +87,18 @@ var ideaExport = (() => {
   // The desktop review also keeps the short description shown on the list. Never use author metadata
   // or an arbitrary piece of the card as a substitute. The widget's seven CSV columns stay unchanged.
   function snippetOf(card, row) {
-    let snippet = "";
+    let snippet = "", fallback = "";
     walk(card, (node) => {
-      if (snippet || node.nodeType !== 1 || !node.matches('p, [class*="description" i], [class*="snippet" i]')) return;
+      // The outer description container also contains the title, category and posted-by line.
+      // Only the content paragraph holds the actual request.
+      if (snippet || node.nodeType !== 1 || !node.matches('p, .idea-result-description__content')) return;
       const text = clean(textsOf(node).join(" "));
       if (!text || Object.values(row).includes(text) || /^(posted|submitted|created)\b.*\bby\b/i.test(text)
           || node.querySelector('a[href*="user-profile"]')) return;
-      snippet = text;
+      if (node.matches(".idea-result-description__content")) snippet = text;
+      else if (!fallback && !node.closest(".idea-result-description__container")) fallback = text;
     });
-    return snippet;
+    return snippet || fallback;
   }
 
   function extractPage(doc, withSnippets = false) {
@@ -111,6 +114,7 @@ var ideaExport = (() => {
       }
     });
     const rows = [];
+    const cards = [];
     let skipped = 0;
     for (const [id, anchors] of links) {
       const names = anchors.map((a) => clean(a.getAttribute("title")) || textsOf(a).join(" ")).filter((t) => /[^\d\s,.]/.test(t));
@@ -125,7 +129,7 @@ var ideaExport = (() => {
         if (links.size === 1 && row.points && row.status && row.posted_date) break;
       }
       if (!title || !row || !(row.points || row.status)) { skipped += 1; continue; } // a link outside the list
-      if (withSnippets) row.snippet = snippetOf(card, row);
+      if (withSnippets) { row.snippet = snippetOf(card, row); cards.push(card); }
       rows.push({ ...row, url: `https://ideas.salesforce.com/s/idea/${id}` });
     }
     const missing = {};
@@ -133,7 +137,16 @@ var ideaExport = (() => {
       const n = rows.filter((r) => !r[c]).length;
       if (n) missing[c] = n;
     }
-    return { rows, skipped, missing };
+    if (!withSnippets) return { rows, skipped, missing };
+    // The page's own visible words, without the ideas: an idea may itself say "try again later".
+    const cardSet = new Set(cards);
+    const outside = [];
+    walk(doc.body, (n) => {
+      if (n.nodeType !== 3) return;
+      for (let p = n; p; p = parentOf(p)) if (cardSet.has(p)) return;
+      outside.push(n.data);
+    });
+    return { rows, skipped, missing, pageText: clean(outside.join(" ")) };
   }
 
   function toCsv(rows) {

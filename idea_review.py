@@ -72,7 +72,7 @@ def snapshot(rows, previous, results, now, observed):
         current = {k: row.get(k) or "" for k in ie.REQUIRED_COLUMNS + ie.OPTIONAL_COLUMNS}
         if key in live:
             current["title"] = live[key]["title"]
-            if live[key]["status"] != old.get("status"):
+            if live[key]["status"] and live[key]["status"] != old.get("status"):
                 current["substatus"] = live[key]["substatus"]
         current["snippet"] = live.get(key, {}).get("snippet") or old.get("snippet", "")
         changed = any(current[k] != old.get(k, "") for k in current)

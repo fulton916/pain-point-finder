@@ -43,6 +43,7 @@ class OfflineChrome(unittest.TestCase):
         self.directory = Path(tmp.name)
         self.enterContext(patch.object(browser, "DELAY", 0))
         self.enterContext(patch.object(browser, "TIMEOUT", 3))
+        self.enterContext(patch.object(browser, "SETTLE", 0.8))
 
     def test_refresh_command_drives_chrome_without_extra_flags(self):
         # Run the actual CLI and browser context manager with the same network-isolated page as the other tests.
@@ -93,6 +94,54 @@ class OfflineChrome(unittest.TestCase):
         saved = browser.pull(self.page, self.directory, None)
         self.assertEqual(list(saved), ["Sales", "Sample cloud"])
         self.assertEqual(saved["Sample cloud"][2]["category"], "Sample cloud - Accounts")
+
+    def test_repeated_accessibility_text_in_category_labels(self):
+        self.html = self.html.replace("<label>Product Category", "<label hidden>Product Category").replace(
+            "<main>", """<fieldset><legend>Category</legend>
+            <input id="s1" type="checkbox" data-category-id="Sales"
+                   onchange="product.selectedIndex=1; product.onchange()">
+            <label for="s1"><span>Sales</span><span>Sales</span></label>
+            <input id="s2" type="checkbox" onchange="product.selectedIndex=2; product.onchange()">
+            <label for="s2" title="Service"><span>Service</span><span>Service</span></label>
+            </fieldset><main>""")
+        controls = browser.filter_options(self.page)
+        self.assertEqual(list(controls), ["Sales", "Service"])
+        browser.choose(controls, "Service", self.page)
+        rows = browser.batch(self.page, "Service", 0)["rows"]
+        self.assertEqual([row["category"] for row in rows], ["Service - Accounts"] * 2)
+
+    def test_description_excludes_title_category_and_author(self):
+        self.html = self.html.replace("<h3>", '<div class="idea-result-description__container"><h3>').replace(
+            "<p>This is", '<p class="idea-result-description__content">This is').replace(
+            "by Test Person</span>", "by Test Person</span></div>")
+        controls = browser.filter_options(self.page)
+        browser.choose(controls, "Sales", self.page)
+        row = browser.batch(self.page, "Sales", 0)["rows"][0]
+        self.assertEqual(row["snippet"], "This is the sample description for item 0.")
+
+    def test_limit_words_inside_an_idea_do_not_stop_the_pull(self):
+        self.html = self.html.replace("This is the sample", "Try again later. Showing the first result. This is the sample")
+        self.assertEqual(len(browser.pull(self.page, self.directory, ["Sales"])["Sales"]), 4)
+
+    def test_limit_message_from_the_site_stops_the_pull(self):
+        self.html = self.html.replace("<main>", "<main><p>Too many requests</p>")
+        with self.assertRaisesRegex(browser.Incomplete, "reported a limit"):
+            browser.pull(self.page, self.directory, ["Sales"])
+
+    def test_one_idea_without_a_category_is_saved_with_it_empty(self):
+        self.html = self.html.replace("${select.value} - Accounts", '${i === 1 ? "" : select.value + " - Accounts"}')
+        rows = browser.pull(self.page, self.directory, ["Sales"])["Sales"]
+        self.assertEqual([bool(r["category"]) for r in rows], [True, False, True, True])
+
+    def test_many_ideas_without_points_stop_the_pull(self):
+        self.html = self.html.replace("<b>${i*10}</b>", "")
+        with self.assertRaisesRegex(browser.Incomplete, "Timed out"):
+            browser.pull(self.page, self.directory, ["Sales"])
+
+    def test_cards_from_another_category_stop_the_pull(self):
+        self.html = self.html.replace("${select.value} - Accounts", "Service - Accounts")
+        with self.assertRaisesRegex(browser.Incomplete, "Timed out"):
+            browser.pull(self.page, self.directory, ["Sales"])
 
     def test_over_5000_cards(self):
         self.html = self.html.replace("const size", "window.testSize=5001; window.testStep=5000; const size")

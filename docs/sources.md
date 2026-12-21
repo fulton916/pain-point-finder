@@ -7,7 +7,7 @@ Read this before you change a collector, `doctor.py`, `store.py` (what is cached
 
 ## Sources
 
-Search uses free official APIs and local files. The optional authorized IdeaExchange collector is separate from search.
+Search uses free official APIs and local files. The optional IdeaExchange browser collector is separate from search.
 
 | Short name | Source | Status | Key |
 |---|---|---|---|
@@ -36,11 +36,11 @@ Review sites and Apify, checked and rejected 2026-12-17 (issue #92). **Recheck o
 - **TikTok comments**: the official Research API returns comments but is only for approved non-profit academic researchers with a project application (developers.tiktok.com research API pages, seen in a 2026-12-17 search; not read in full). TikTok is also mostly consumer talk, a poor fit for software questions.
 - **Trustpilot: not checked, not rejected.** It has an official API whose public endpoints take only an API key in an `apikey` header (developers.trustpilot.com/authentication, read 2026-12-17). Unknown: who can get a key, the cost, the rate limit, whether the terms allow storing reviews and passing them to an AI, whether it searches by product name, and how many software products have pages. It also ranks by stars, not votes. The bulk Data Solutions API is waitlist-only. Check those six things before proposing it as a source.
 
-## IdeaExchange review and authorized collection (#110)
+## IdeaExchange review and browser collection (#110)
 
-Checked 2026-12-20. [Salesforce Program Agreement, section 3](https://www.salesforce.com/company/legal/program-agreement/) restricts automated collection and systematic storage. No published bulk API for the public catalog was found. No permission is assumed. Ask Salesforce for a supported export or written consent covering list fields, short descriptions, two pulls a year and local retention for comparison. No live collector tests until authorized.
+Checked 2026-12-20. [Salesforce Program Agreement, section 3](https://www.salesforce.com/company/legal/program-agreement/) restricts automated collection and systematic storage. No published bulk API for the public catalog was found. Salesforce has not given written consent. **Sean's decision, 2026-12-20: live pulls and live tests are allowed when he asks for one.** This replaces the "no collector" conclusions in the routes section below. First live test the same day: 27 categories found, AgentExchange pulled to the visible end, 174 ideas in 25 seconds, no total shown by the site.
 
-- `ppf.py ideas review` reads local inputs only. It builds a private Excel workbook using the bundled desktop spreadsheet runtime. Its import log identifies previously merged files by filename and SHA-256 so re-reading Downloads cannot roll back a refresh. A missing full CSV still permits recovery from exports. Keep snapshots and the workbook together. Never publish them.
+- `ppf.py ideas review` reads local inputs only. It builds a private Excel workbook using the XlsxWriter Python library. Its import log identifies previously merged files by filename and SHA-256 so re-reading Downloads cannot roll back a refresh. A missing full CSV still permits recovery from exports. Keep snapshots and the workbook together. Never publish them.
 - The optional `categories` and `refresh` actions open Chrome directly. The first lists product choices without saving data. The second collects results. Playwright operates the visible product filter on `https://ideas.salesforce.com/s/search`. It reads the widget's card fields plus any short description. It does not call hidden search services, open detail pages or store author names. All statuses are included. The browser waits three seconds between loads. These timings are local defaults, not Salesforce rate limits.
 - The page control must yield additional matching IDs within 20 seconds. A timeout, inconsistent count, apparent cap or explicit limit fails the pull. When no total is available, reaching the visible end is the best available observation. Never describe that as verified site-wide coverage. Checkpoints are per category. Only successful pulls update the full list. A missing idea stays on file with its earlier observation date.
 - The list shows points. Preserve exact votes where known and mark derived votes as estimates. Compare points directly. Dates of observation describe local snapshots. They are separate from post dates. Old downloads have no snippet. Normal searches still read the CSV. Workbook changes never affect ranking or sweep.

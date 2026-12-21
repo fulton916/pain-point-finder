@@ -416,7 +416,7 @@ From this project in PowerShell, save and close any open review workbook, then r
 Start-Process .\data\ideaexchange\IdeaExchange.xlsx
 ```
 
-This works offline. It uses the full list on this PC, adds new extension files from the configured Downloads folder and writes a private workbook. A fresh clone starts with the 30 starter ideas from the public list. The Excel renderer uses the Node runtime bundled with Codex desktop. If installed elsewhere, set `PPF_IDEAS_NODE` to its Node directory containing `bin` and `node_modules/@oai/artifact-tool`. Python search and CSV imports work independently.
+This works offline. It uses the full list on this PC, adds new extension files from the configured Downloads folder and writes a private workbook. A fresh clone starts with the 30 starter ideas from the public list. The workbook is written by XlsxWriter, a free Python library in `requirements.txt`. If the command says it is missing, run `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` once. No AI app is needed.
 
 - **Overview** shows coverage, changes and shortlist counts by product, starting with Sales and Service. Blank browser dates mean only saved files are available.
 - On **Ideas**, use the column filters to pick products, include Open or partially delivered requests, show new ideas and status changes, or sort Point change largest first. Each View idea link opens the original request. Snippets appear when available from a browser pull.
@@ -427,9 +427,9 @@ Keep `data/ideaexchange_local.csv` and the entire `data/ideaexchange/` folder to
 
 #### Optional browser refresh
 
-The `categories` and `refresh` commands open Chrome immediately. The default `ideas` command and `ideas review` stay offline. [Section 3 of Salesforce's Program Agreement](https://www.salesforce.com/company/legal/program-agreement/) restricts automated collection and systematic storage. Obtain prior written permission covering both before a live pull. The [IdeaExchange group](https://trailhead.salesforce.com/trailblazer-community/groups/0F93A000000Tudw) can direct an access request.
+The `categories` and `refresh` commands open Chrome immediately. The default `ideas` command and `ideas review` stay offline. [Section 3 of Salesforce's Program Agreement](https://www.salesforce.com/company/legal/program-agreement/) restricts automated collection and systematic storage. Sean decided on 2026-12-20 to run live pulls anyway.
 
-The browser workflow uses installed Google Chrome and Playwright. It has been tested against simulated pages. Install the optional dependency once. The second command lists product categories without changing the local list or workbook.
+The browser workflow uses installed Google Chrome and Playwright. It has been tested against simulated pages and one live category (AgentExchange, 174 ideas, 2026-12-20). Install the optional dependency once. The second command lists product categories without changing the local list or workbook.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -r requirements-ideas.txt
@@ -446,14 +446,13 @@ Choose **one** of the following commands when you want a new pull. The first use
 
 The command opens a separate Chrome session, follows the visible product filter and View more results across all statuses, merges by idea ID and writes the workbook. Leave the browser alone while it runs. There is no fixed row cap or automatic schedule. The site can still limit results. An end-of-list signal does not guarantee access to every idea Salesforce holds.
 
-If interrupted, rerun the same command. Completed categories are reused. A partially loaded list must replay its page clicks to reach the saved IDs because the site has no supported resume link. Use `--restart` to discard the pending selection and begin another pull. An uncertain end, timeout or changed list reports incomplete coverage and leaves the previous review available. See [the collection notes](docs/sources.md#ideaexchange-review-and-authorized-collection-110).
+If interrupted, rerun the same command. Completed categories are reused. A partially loaded list must replay its page clicks to reach the saved IDs because the site has no supported resume link. Use `--restart` to discard the pending selection and begin another pull. An uncertain end, timeout or changed list reports incomplete coverage and leaves the previous review available. See [the collection notes](docs/sources.md#ideaexchange-review-and-browser-collection-110).
 
-To run the optional offline integration tests, use the following in a PowerShell session with the browser dependency installed. The tests serve simulated pages, block external requests and use temporary workbooks.
+The Excel tests run with the normal suite. To run the optional offline browser tests, use the following in a PowerShell session with the browser dependency installed. The tests serve simulated pages, block external requests and use temporary workbooks.
 
 ```powershell
 $env:PPF_TEST_IDEAS_BROWSER = '1'
-$env:PPF_TEST_IDEAS_EXCEL = '1'
-.\.venv\Scripts\python.exe -m unittest -v tests.test_idea_review_browser tests.test_idea_review_acceptance
+.\.venv\Scripts\python.exe -m unittest -v tests.test_idea_review_browser
 ```
 
 ### Add ideas with the Chrome extension

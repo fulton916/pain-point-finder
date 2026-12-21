@@ -19,6 +19,7 @@ SEARCH = "https://ideas.salesforce.com/s/search"
 CATEGORY = re.compile(r"^(?:product\s+)?categor(?:y|ies)(?:\s*\(\d+\))?\s*:?$", re.I)
 TIMEOUT = 20
 DELAY = 3
+SETTLE = 5  # an idea still missing a field this long after the list stopped changing is kept as it is
 EXTRACTOR = ROOT / "extension" / "extract.js"
 
 
@@ -89,7 +90,11 @@ def filter_options(page):
             options = page.locator('[role="option"]:visible, [role="menuitemcheckbox"]:visible')
         options.first.wait_for(state="visible")
     labels = {}
-    for i, raw in enumerate(options.all_text_contents()):
+    # Lightning repeats category names inside the same label for accessibility. Prefer the
+    # single name on the linked checkbox or label over concatenating both text nodes.
+    names = options.evaluate_all("""options => options.map(option =>
+        option.control?.getAttribute('data-category-id') || option.getAttribute('title') || option.textContent)""")
+    for i, raw in enumerate(names):
         name = re.sub(r"\s*\([\d,]+\)$", "", " ".join(raw.split()))
         if name and name.casefold() not in ("all", "all categories", "all products", "select", "select all", "none",
                                            "select a category", "category", "product category"):
@@ -134,17 +139,24 @@ READ = r"""() => {
   const body = document.body.innerText;
   const count = body.match(/showing\s+(?:results\s+)?1\s*[-–]\s*([\d,]+)(?:\s+of\s+([\d,]+))?/i);
   const number = v => v ? Number(v.replace(/,/g,'')) : null;
-  const {rows} = ideaExport.extractPage(document, true);
+  const {rows, pageText} = ideaExport.extractPage(document, true);
   return {rows, more: Boolean(ideaExport.showMoreButton(document)),
     shown: number(count?.[1]), total: number(count?.[2]),
     empty: /no (?:matching )?(?:ideas|results) (?:were )?found/i.test(body),
-    limited: /showing (?:only |the )?first |result limit reached|too many requests|try again later/i.test(body)};
+    limited: /showing (?:only |the )?first |result limit reached|too many requests|try again later/i.test(pageText)};
 }"""
 BUSY = '[aria-busy="true"]:visible, [role="progressbar"]:visible, lightning-spinner:visible'
 MORE = re.compile(r"^(?:show|load|view|see) more(?: results| ideas)?$", re.I)
 
 
-def batch(page, category, previous):
+def incomplete(row):
+    return not row["category"] or not row["status"] or row["points"] == ""
+
+
+def batch(page, category, previous, accepted=frozenset()):
+    """The settled list. Cards from another category mean the filter has not applied yet, so they always wait.
+    A few cards that never show a field are returned with the field empty; many mean the page layout changed."""
+    seen = since = None
     deadline = time.monotonic() + TIMEOUT
     while time.monotonic() < deadline:
         if not on_search(page):
@@ -158,8 +170,14 @@ def batch(page, category, previous):
                 return state
             if (rows and len(rows) > previous and state["shown"] in (None, len(rows))
                     and all(r["category"].partition(" - ")[0].casefold() == category.casefold()
-                            and r["status"] and r["points"] != "" for r in rows)):
-                return state
+                            for r in rows if r["category"])):
+                gaps = {r["url"] for r in rows if incomplete(r)}
+                if gaps <= accepted:
+                    return state
+                if seen != (len(rows), gaps):
+                    seen, since = (len(rows), gaps), time.monotonic()
+                elif time.monotonic() - since >= SETTLE and len(gaps) <= max(1, len(rows) // 10) < len(rows):
+                    return state
         page.wait_for_timeout(400)
     raise Incomplete("Timed out waiting for more matching cards. Check the filter, fields and result count.")
 
@@ -183,9 +201,11 @@ def collect(page, name, path):
         return prior["rows"]
     saved = {idea_key(row["url"]) for row in prior.get("rows", [])}
     previous = 0
+    gaps = frozenset()
     while True:
-        state = batch(page, name, previous)
+        state = batch(page, name, previous, gaps)
         rows = state["rows"]
+        gaps = frozenset(r["url"] for r in rows if incomplete(r))
         ids = {idea_key(r["url"]) for r in rows}
         if saved.issubset(ids):
             write_json(path, {"done": False, "rows": rows})
@@ -194,7 +214,7 @@ def collect(page, name, path):
         if not state["more"]:
             # Confirm that the list has settled before calling this the last batch.
             page.wait_for_timeout(1200)
-            confirmed = batch(page, name, previous)
+            confirmed = batch(page, name, previous, gaps)
             if [r["url"] for r in rows] != [r["url"] for r in confirmed["rows"]]:
                 continue
             if not confirmed["more"]:
@@ -202,6 +222,9 @@ def collect(page, name, path):
                 if not saved.issubset(ids):
                     raise Incomplete("The list changed during resume. Use --restart to take a new snapshot.")
                 write_json(path, {"done": True, "rows": rows})
+                if gaps:
+                    print(f"{name}: {len(gaps)} of {len(rows):,} ideas have no category, status or points on the page. "
+                          "Saved with that field empty: " + ", ".join(sorted(gaps)))
                 return rows
         page.wait_for_timeout(DELAY * 1000)
         previous = len(rows)

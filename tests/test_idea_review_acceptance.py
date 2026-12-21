@@ -149,6 +149,13 @@ class Review(unittest.TestCase):
             self.refresh()
         self.assertEqual(self.local.read_bytes(), old)
 
+    def test_a_blank_field_on_the_page_keeps_the_saved_value(self):
+        self.refresh({"Sales": [card(1)]})
+        blank = dict(card(1, ""), status="", substatus="", category="")
+        idea = self.refresh({"Sales": [blank]})["ideas"][key(1)]
+        self.assertEqual([idea[c] for c in ("points", "status", "substatus", "category")],
+                         ["50", "Open", "Submitted", "Sales - Accounts"])
+
     def test_repeated_download_with_new_timestamp_does_not_erase_changes(self):
         self.refresh()
         self.export(card(3))
@@ -159,7 +166,6 @@ class Review(unittest.TestCase):
         self.assertEqual(ie.export_files(self.cfg), [])
         self.assertEqual(self.refresh(), second)
 
-    @unittest.skipUnless(os.getenv("PPF_TEST_IDEAS_EXCEL"), "opt-in local desktop spreadsheet test")
     def test_excel_roundtrip_and_changes_after_reorder(self):
         data = self.refresh()
         actual = excel.reviews
@@ -179,6 +185,7 @@ class Review(unittest.TestCase):
             self.assertIsNotNone(ideas.find(".//{*}pane"))
             self.assertIsNone(ideas.find(".//{*}c[@r='A5']/{*}f"))
             self.assertEqual(ideas.findtext(".//{*}c[@r='D6']/{*}v"), "30")
+            self.assertIn("=1+1", "".join(book.read("xl/sharedStrings.xml").decode()))
             for col in "CDEF":
                 self.assertEqual(overview.findtext(f".//{{*}}c[@r='{col}5']/{{*}}v"), "1", col)
             self.assertFalse(ideas.findall(".//{*}c[@t='e']"))

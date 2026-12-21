@@ -5,31 +5,27 @@
 
 from __future__ import annotations
 
-import json
-import os
+import math
 import posixpath
 import re
 import shutil
-import subprocess
+from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
-from common import ROOT
-
-BUNDLE = Path.home() / ".cache/codex-runtimes/codex-primary-runtime/dependencies/node"
 SHEET = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 
 
 def runtime():
-    bundle = Path(os.environ.get("PPF_IDEAS_NODE", BUNDLE))
-    node = bundle / "bin" / ("node.exe" if os.name == "nt" else "node")
-    packages = bundle / "node_modules"
-    if not node.is_file() or not (packages / "@oai/artifact-tool").is_dir():
-        raise ValueError("Excel export needs the Codex desktop Node runtime. See README (PPF_IDEAS_NODE).")
-    return node, packages
+    """XlsxWriter, checked before a browser pull starts so a missing library can't waste one."""
+    try:
+        import xlsxwriter
+    except ImportError:
+        raise ValueError("Excel export needs XlsxWriter. Run python -m pip install -r requirements.txt")
+    return xlsxwriter
 
 
 def rich_text(node):
@@ -85,30 +81,164 @@ def reviews(path):
     return edits
 
 
+def number(value):
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(n):
+        return None
+    return int(n) if n.is_integer() else n
+
+
+def day(text):
+    return datetime.strptime(text[:10], "%Y-%m-%d") if re.match(r"\d{4}-\d\d-\d\d", text or "") else None
+
+
+def priority(product):
+    return {"Sales": 0, "Service": 1}.get(product, 2)
+
+
+# heading, width, format name. The order is the column order on the Ideas sheet.
+IDEA_COLUMNS = [("Idea", 50, "text"), ("Product", 25, "text"), ("Points", 13, "number"), ("Point change", 14, "change"),
+                ("Status", 20, "text"), ("Decision", 19, "edit"), ("Notes", 38, "edit"), ("Subcategory", 32, "text"),
+                ("Substatus", 23, "text"), ("New", 12, "text"), ("Status change", 42, "text"),
+                ("Prior points", 17, "number"), ("Last seen", 16, "date"), ("Posted", 16, "date"),
+                ("First seen", 16, "date"), ("Snippet", 58, "text"), ("Link", 16, "link"), ("Idea ID", 23, "text")]
+OVERVIEW_COLUMNS = [("Product", 34), ("Saved", 14), ("New", 12), ("Gained points", 17), ("Status changed", 17),
+                    ("Shortlisted", 17), ("Last browser pull", 20), ("Pulled ideas", 19)]
+FOOTNOTES = (
+    "Open Ideas to filter by product, sort by point change or mark a decision. Your notes follow the idea ID.",
+    "New means first seen in this collection. Changes compare the two most recent observations of each idea.",
+    "Saved includes earlier ideas outside this pull. A blank browser date means the product has only local data.",
+    "Sources are the local IdeaExchange list and saved observations. Each View idea link opens the original request.")
+WRAPPED = {"Idea": 43, "Notes": 32, "Status change": 36, "Snippet": 50}  # characters that fit on one line
+
+
+def idea_rows(state, edits):
+    rows = []
+    for key, r in state["ideas"].items():
+        product, _, area = (r.get("category") or "Unknown").partition(" - ")
+        decision, notes = edits.get(key, ("Unreviewed", ""))
+        before = " / ".join(filter(None, (r["prior_status"], r["prior_substatus"])))
+        after = " / ".join(filter(None, (r["status"], r["substatus"])))
+        points, prior = number(r["points"]), number(r["prior_points"])
+        rows.append({"Idea": r["title"], "Product": product, "Points": points, "Status": r["status"],
+                     "Point change": points - prior if None not in (points, prior) else "",
+                     "Decision": decision, "Notes": notes, "Subcategory": area, "Substatus": r["substatus"],
+                     "New": "Yes" if r["new"] else "",
+                     "Status change": f"{before} to {after}" if before and before != after else "",
+                     "Prior points": prior, "Last seen": day(r["last"]), "Posted": day(r["posted_date"]),
+                     "First seen": day(r["first"]), "Snippet": r["snippet"], "Link": r["url"], "Idea ID": key})
+    rows.sort(key=lambda r: (priority(r["Product"]), -1 * (r["Points"] if r["Points"] is not None else -1),
+                             r["Idea"].casefold()))
+    return rows
+
+
+def render(path, state, edits):
+    """Write the whole workbook. Formulas carry their computed value, so previews that don't calculate show it."""
+    navy, blue, ink, gray = "#17344A", "#185DA8", "#1E3548", "#52687B"
+    rows = idea_rows(state, edits)
+    with runtime().Workbook(str(path)) as book:
+        def style(color=ink, size=10, **extra):
+            return book.add_format({"font_name": "Arial", "font_size": size, "font_color": color, **extra})
+
+        cell = {"valign": "vcenter", "text_wrap": True}
+        formats = {"text": style(**cell), "number": style(num_format="#,##0", **cell),
+                   "change": style(num_format="+#,##0;-#,##0;0", **cell), "date": style(num_format="mmm d, yyyy", **cell),
+                   "edit": style(bg_color="#FFF4D6", **cell), "link": style(blue, bold=True, **cell)}
+        header = style("#FFFFFF", bold=True, bg_color=navy, align="center", **cell)
+        title, note = style(navy, 15, bold=True), style(gray)
+        summary, sheet = book.add_worksheet("Overview"), book.add_worksheet("Ideas")
+
+        def layout(tab, columns, heading, subtitle, name, count):
+            tab.hide_gridlines(2)
+            tab.set_tab_color(navy if tab is summary else blue)
+            for i, column in enumerate(columns):
+                tab.set_column(i, i, column[1])
+            tab.set_row(1, 27)
+            tab.write_string(1, 0, heading, title)
+            tab.set_row(2, 23)
+            tab.write_string(2, 0, subtitle, note)
+            tab.set_row(3, 29)
+            tab.add_table(3, 0, count + 3, len(columns) - 1,
+                          {"name": name, "style": "Table Style Light 1",
+                           "columns": [{"header": c[0], "header_format": header} for c in columns]})
+            tab.freeze_panes(4, 1 if tab is sheet else 0)
+
+        layout(sheet, IDEA_COLUMNS, "IdeaExchange review", "Filter any column. Edit Decision and Notes in the shaded "
+               "cells. Save and close before refreshing.", "IdeasReview", len(rows))
+        for i, row in enumerate(rows, start=4):
+            lines = max(sum(math.ceil((len(s) + 1) / width) for s in row[c].split("\n")) for c, width in WRAPPED.items())
+            sheet.set_row(i, min(400, lines * 15 + 5) if lines > 3 else 44)
+            for col, (name, _, kind) in enumerate(IDEA_COLUMNS):
+                value, form = row[name], formats[kind]
+                if name == "Point change":
+                    sheet.write_formula(i, col, f'=IF(COUNT(C{i+1},L{i+1})=2,C{i+1}-L{i+1},"")', form, value)
+                elif name == "Link":
+                    sheet.write_formula(i, col, f'=HYPERLINK("{value}","View idea")', form, "View idea")
+                elif value is None or value == "":
+                    sheet.write_blank(i, col, None, form)
+                elif kind == "number":
+                    sheet.write_number(i, col, value, form)
+                elif kind == "date":
+                    sheet.write_datetime(i, col, value, form)
+                else:
+                    sheet.write_string(i, col, value, form)  # never a formula, even when it starts with =
+        end = len(rows) + 4
+        sheet.data_validation(f"F5:F{end}", {"validate": "list", "source": ["Unreviewed", "Shortlist", "Investigate", "Pass"]})
+        for area, rule, fill, color in ((f"F5:F{end}", '=$F5="Shortlist"', "#CEEFDB", "#075534"),
+                                        (f"J5:J{end}", '=$J5="Yes"', "#DEEEFF", blue)):
+            sheet.conditional_format(area, {"type": "formula", "criteria": rule, "format": book.add_format(
+                {"bg_color": fill, "font_color": color, "bold": True})})
+
+        names = sorted({r["Product"] for r in rows} | state["coverage"].keys(), key=lambda p: (priority(p), p.casefold()))
+        chosen = len(state["selected"])
+        layout(summary, OVERVIEW_COLUMNS, "IdeaExchange overview",
+               f"{'Baseline' if state['baseline'] else 'Latest review'}   {state['date'][:10]}     "
+               + (f"Browser refresh of {chosen} categories" if chosen else "Saved files only"), "ProductOverview", len(names))
+        # Each count: Ideas column, COUNTIFS condition, and the same test in Python for the stored value.
+        counts = ((None, "", lambda r: True), ("J", "Yes", lambda r: r["New"]),
+                  ("D", ">0", lambda r: r["Point change"] != "" and r["Point change"] > 0),
+                  ("K", "<>", lambda r: r["Status change"]),
+                  ("F", "Shortlist", lambda r: r["Decision"].casefold() == "shortlist"))
+        last = len(names) + 4
+        for i, name in enumerate(names, start=4):
+            summary.set_row(i, 26)
+            summary.write_string(i, 0, name, formats["text"])
+            mine = [r for r in rows if r["Product"].casefold() == name.casefold()]
+            for col, (letter, condition, test) in enumerate(counts, start=1):
+                extra = f',Ideas!${letter}$5:${letter}${end},"{condition}"' if letter else ""
+                summary.write_formula(i, col, f"=COUNTIFS(Ideas!$B$5:$B${end},$A{i+1}{extra})", formats["number"],
+                                      sum(1 for r in mine if test(r)))
+            pulled = state["coverage"].get(name, {})
+            if pulled:
+                summary.write_datetime(i, 6, day(pulled["date"]), formats["date"])
+                summary.write_number(i, 7, pulled["count"], formats["number"])
+            else:
+                summary.write_blank(i, 6, None, formats["date"])
+                summary.write_blank(i, 7, None, formats["number"])
+        total = style(navy, 11, bold=True, bg_color="#E7EFF6", num_format="#,##0")
+        summary.set_row(last, 28)
+        summary.write_string(last, 0, "All products", total)
+        for col, (_, _, test) in enumerate(counts, start=1):
+            letter = "ABCDEF"[col]
+            summary.write_formula(last, col, f"=SUM({letter}5:{letter}{last})", total, sum(1 for r in rows if test(r)))
+        for i, text in enumerate(FOOTNOTES, start=last + 2):
+            summary.set_row(i, 20)
+            summary.write_string(i, 0, text, note)
+
+
 def publish(path, state):
-    node, packages = runtime()
+    runtime()
     try:
         original = path.stat().st_mtime_ns if path.exists() else None
         edits = reviews(path) if original is not None else {}
         if edits.keys() - state["ideas"].keys():
             raise ValueError("Excel has IDs missing from the local list. Restore the list before refreshing.")
         with TemporaryDirectory(dir=path.parent) as tmp:
-            folder = Path(tmp)
-            # Run the standalone renderer against the bundled modules, independent of the project's venv.
-            renderer = folder / "idea_workbook.mjs"
-            shutil.copyfile(ROOT / renderer.name, renderer)
-            if os.name == "nt":
-                subprocess.run(["cmd.exe", "/d", "/c", "mklink", "/J", "node_modules", str(packages)],
-                               cwd=folder, check=True, stdout=subprocess.DEVNULL)
-            else:
-                (folder / "node_modules").symlink_to(packages, target_is_directory=True)
-            payload = {"state": state, "edits": edits}
-            (folder / "input.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
-            result = subprocess.run([str(node), "--max-old-space-size=8192", renderer.name], cwd=folder,
-                                    capture_output=True, text=True, encoding="utf-8", errors="replace")
-            if result.returncode:
-                raise ValueError("Excel generation failed. Previous workbook retained.\n" + result.stderr[-1200:])
-            generated = folder / path.name
+            generated = Path(tmp) / path.name
+            render(generated, state, edits)
             check = reviews(generated)
             if check.keys() != state["ideas"].keys() or any(check[k] != v for k, v in edits.items()):
                 raise ValueError("Excel verification failed. Previous workbook retained.")
@@ -119,5 +249,5 @@ def publish(path, state):
             generated.replace(path)
     except PermissionError as exc:
         raise ValueError("Save and close the workbook, then rerun python ppf.py ideas review.") from exc
-    except (BadZipFile, ET.ParseError, KeyError, AttributeError, IndexError, subprocess.CalledProcessError) as exc:
-        raise ValueError(f"Could not build or verify Excel. Check the workbook and runtime. {exc}") from exc
+    except (BadZipFile, ET.ParseError, KeyError, AttributeError, IndexError) as exc:
+        raise ValueError(f"Could not build or verify Excel. Check the workbook. {exc}") from exc
