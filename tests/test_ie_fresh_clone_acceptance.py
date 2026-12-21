@@ -195,8 +195,11 @@ class CsvEditIsPickedUpOnTheNextSearch(unittest.TestCase):
         write_csv(clone_csv, FLOW_ROWS)
 
         def run():
+            # An inherited empty variable can disappear on Windows, exposing real Downloads to the clone.
+            env = {**os.environ, "PPF_IE_EXPORTS_DIR": str(root / "downloads"),
+                   "PPF_IE_LOCAL_CSV": str(root / "data" / "ideaexchange_local.csv")}
             p = subprocess.run([sys.executable, "ppf.py", "search", "flow debug", "--sources", "ie", "--format",
-                                "json"], cwd=root, capture_output=True, text=True, encoding="utf-8", timeout=120)
+                                "json"], cwd=root, env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
             self.assertEqual(p.returncode, 0, p.stderr)
             return json.loads(p.stdout)
 

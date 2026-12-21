@@ -1,0 +1,2 @@
+# Only for the optional IdeaExchange browser commands.
+playwright>=1.51,<2
