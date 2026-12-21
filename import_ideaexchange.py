@@ -109,11 +109,11 @@ def move_old_list(cfg: dict) -> None:
     old = ROOT / rel
     if old.parent != db.parent or not old.exists():
         return
-    rows = read_rows(old)
     try:
+        rows = read_rows(old)
         idea_db.create(db, rows, LIST_COLUMNS)
-    except PermissionError:
-        if db.exists():  # another search made it a moment ago
+    except OSError:
+        if db.exists():  # another command moved the list a moment ago
             return
         raise
     backup = review_dir(db) / "backup"
@@ -150,10 +150,12 @@ def search(session, cfg: dict, query: str, since, **options) -> list[dict]:
     A query word equal to the config `topic` (Salesforce) is skipped: every saved idea is about
     the topic, and its titles never repeat the word, so "salesforce reports" means "reports" here."""
     words = search_words(cfg, query)
+    topic = str(cfg.get("topic") or "").strip().lower()
+    only_signs = not words and any(w != topic for w in query.lower().split())  # "???" asks for nothing, not for all
 
     def ask(cfg):
         with closing(open_saved(cfg)) as conn:
-            return idea_db.count(conn), idea_db.find(conn, words)
+            return idea_db.count(conn), [] if only_signs else idea_db.find(conn, words)
 
     found, why = _reading(cfg, ask)
     if why:
@@ -531,7 +533,11 @@ def main(argv: list[str]) -> int:
         if not target.exists() and target != ROOT / ie["csv_path"]:
             # First merge: start from the committed starter rows, so their real vote counts are kept.
             save_rows(target, read_rows(ROOT / ie["csv_path"]))
-        merge_exports(target, files)
+        try:
+            merge_exports(target, files)
+        except sqlite3.Error as e:
+            raise SystemExit(f"Could not read or write {target} ({e}). Nothing was changed. If it says the file is not a "
+                             f"database or is malformed, restore your own copy of it, or move it away and merge again.")
         return 0
     if "--sample" in argv:
         log.warning("SAMPLE MODE: importing made-up rows to a file that merge_and_score.py never reads")

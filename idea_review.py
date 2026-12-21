@@ -66,9 +66,11 @@ def excerpt(text, words, limit=TEXT_CHARS):
     text = " ".join(text.split())
     if len(text) <= limit:
         return text
-    # The index matches other endings too, so "reporting" also looks for "report".
-    stems = [re.escape(w[:max(4, len(w) - 3)]) for w in (w.strip("\"'.,()") for w in words) if w]
-    found = re.search(rf"\b(?:{'|'.join(stems)})", text, re.IGNORECASE) if stems else None
+    # The index matches other endings too, so when "running" isn't there, look for "runnin", "runn" and "run".
+    words, found = [w.strip("\"'.,()") for w in words], None
+    for cut in range(5):
+        stems = [re.escape(w[:len(w) - cut]) for w in words if len(w) - cut >= (3 if cut else 1)]
+        found = found or (re.search(rf"(?<!\w)(?:{'|'.join(stems)})", text, re.IGNORECASE) if stems else None)
     start = max(0, (found.start() if found else 0) - limit // 4)
     start = min(start, len(text) - limit)
     return ("..." if start else "") + text[start:start + limit].strip() + ("..." if start + limit < len(text) else "")

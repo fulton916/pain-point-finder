@@ -17,6 +17,7 @@ Nutlope/hallmark come back in the top 10) cannot be checked offline and is not f
 Written by the tester agent, not by the author of the feature.
 """
 
+import os
 import copy
 import io
 import json
@@ -30,6 +31,8 @@ from unittest import mock
 
 import requests
 
+os.environ["PPF_IE_EXPORTS_DIR"] = ""  # never read the real exports on this machine (issue #102)
+os.environ["PPF_IE_LOCAL_CSV"] = ""  # nor read or move the full list kept on this machine (issue #119)
 import collect_gh
 import collect_gh_repos
 import common

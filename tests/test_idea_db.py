@@ -105,6 +105,29 @@ class Move(Base):
         self.assertIn("does not match", why)
         self.assertEqual({p.name for p in self.dir.iterdir()}, {"old.csv", "starter.csv"})
 
+    def test_a_list_another_command_moved_meanwhile_is_not_replaced(self):
+        self.save(self.old)
+        real = idea_db.read
+
+        def slow(path):  # the other command finishes while this one checks its own copy
+            if not self.db.exists():
+                rows = real(path)
+                path.with_name("other.db").write_bytes(path.read_bytes())
+                path.with_name("other.db").rename(self.db)
+                self.old.unlink()
+                ie.save_rows(self.db, rows + [idea(9, "Merged by the other one")])
+            return real(path)
+
+        with patch.object(idea_db, "read", side_effect=slow):
+            ie.move_old_list(self.cfg)
+        self.assertEqual(len(ie.read_rows(self.db)), 6)
+        self.assertEqual({p.name for p in self.dir.iterdir()}, {"ideas.db", "starter.csv"})
+
+    def test_a_failed_first_write_leaves_no_empty_database(self):
+        with self.assertRaises(sqlite3.Error):
+            idea_db.write(self.db, [{"title": object()}], ie.LIST_COLUMNS)
+        self.assertEqual({p.name for p in self.dir.iterdir()}, {"starter.csv"})
+
     def test_merge_moves_the_old_list_first_and_keeps_real_votes(self):
         self.save(self.old)
         export = self.dir / "ideaexchange-export-1.csv"
@@ -136,6 +159,20 @@ class Search(Base):
                               ("salesforce needle", [4]), ('a" OR "b', []), ("title:fault", [])):
             with self.subTest(words):
                 self.assertEqual(self.numbers(words), expect)
+
+    def test_a_word_with_a_sign_must_be_there_as_typed(self):
+        self.save(rows=[idea(1, "Vitamin C"), idea(2, "Vitamin C", "Written in C#."), idea(3, "A C# client"), idea(4, "Net zero")])
+        self.assertEqual([(int(i["id"][3:]), i["matched_in"]) for i in self.find("c#?")["ideas"]], [(3, "title"), (2, "text")])
+        self.assertEqual((self.numbers(".net"), self.numbers("c++")), ([], []))
+
+    def test_only_signs_find_nothing_and_only_the_topic_word_finds_all(self):
+        self.assertEqual(ie.search(None, self.cfg, "???", None), [])
+        self.assertEqual(len(ie.search(None, self.cfg, "salesforce", None)), 5)
+
+    def test_the_shortened_text_shows_the_searched_word(self):
+        text = "The repository is slow. " + "x " * 400 + "the report fails, then we run it again " + "y " * 200
+        self.assertIn("the report fails", review.excerpt(text, ["report"]))
+        self.assertIn("we run it", review.excerpt(text, ["running"]))
 
     def test_filters(self):
         for options, expect in ((dict(categories=["service"]), [2]), (dict(categories=["Serv"]), [2, 4]),
