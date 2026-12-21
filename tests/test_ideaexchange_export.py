@@ -281,6 +281,20 @@ class ExtensionTests(unittest.TestCase):
                              capture_output=True, text=True, encoding="utf-8", check=True).stdout
         self.assertEqual(json.loads(out), [c[1] for c in cases])
 
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_an_idea_is_not_saved_while_the_page_still_shows_another_one(self):
+        at = "/s/idea/a0BMADEUP000001AAA"
+        cases = [("Link a single Contact to Multiple Accounts", at + "/link-a-single-contact-to-multiple-accounts", True),
+                 ("Allow more columns in dashboards", at + "/allow-sorting-of-related-lists", False),
+                 ("Don't log R&D time: 1,000 rows", at + "/don-t-log-r-d-time-1-000-rows", True),
+                 ("Créer une étape", at + "/creer-une-etape", True),
+                 ("ダッシュボード", at + "/x", True), ("Any title", at, True), ("Any title", at + "/", True)]
+        js = ("const x=require(process.argv[1]);console.log(JSON.stringify(JSON.parse(process.argv[2]).map("
+              "c=>x.fitsAddress(c[0],c[1]))))")
+        out = subprocess.run(["node", "-e", js, str(ROOT / "extension" / "extract.js"), json.dumps(cases)],
+                             capture_output=True, text=True, encoding="utf-8", check=True).stdout
+        self.assertEqual(json.loads(out), [c[2] for c in cases])
+
     @unittest.skipUnless(shutil.which("node") and CHROMIUM.exists() and PLAYWRIGHT.exists(), "Chromium or Playwright not on this machine")
     def test_the_extension_exports_the_made_up_page_and_the_import_reads_it(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:

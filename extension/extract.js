@@ -178,6 +178,15 @@ var ideaExport = (() => {
     return read(node).split("\n").map(clean).filter(Boolean).join("\n");
   }
 
+  // The address of an idea ends in its title's words ("/link-a-single-contact"). After a click on another idea it
+  // can change before the page does, so at least half of those words must be in the title shown.
+  function fitsAddress(title, address) {
+    const plain = (s) => s.normalize("NFD").toLowerCase().replace(/[^a-z0-9]/g, "");
+    const words = (address.match(/\/s\/idea\/[a-zA-Z0-9]+\/([a-z0-9-]+)/i) || ["", ""])[1].toLowerCase().split("-").filter(Boolean);
+    const shown = plain(title);
+    return !shown || words.filter((w) => shown.includes(w)).length * 2 >= words.length;
+  }
+
   // The idea on an open idea page, or null when it is not shown yet. Each value comes from its own named box
   // (class names read from the real page, 2026-12-21), so comments and Salesforce's update can't get in.
   function readIdea(doc, address) {
@@ -194,7 +203,7 @@ var ideaExport = (() => {
     const heading = first(".idx-record-detail-title", doc.body);
     const body = heading && first(".idx-record-detail-body", heading.parentNode);
     const title = heading ? clean(textsOf(heading).join(" ")) : "";
-    if (!id || !title || !body) return null;
+    if (!id || !title || !body || !fitsAddress(title, address)) return null;
     const category = first(".cloud-and-category-text", heading.parentNode); // "Sales", "/", "Accounts & Contacts"
     const points = say(".idx-points").match(/^(\d{1,3}(?:,\d{3})+|\d+)( points?)?$/i);
     const text = fullText(body);
@@ -294,7 +303,7 @@ var ideaExport = (() => {
     return { file, title: row.title, characters: [...row.text].length, missing: missingFrom([row]) };
   }
 
-  return { COLUMNS, parseDate, parseRow, extractPage, readIdea, showMoreButton, toCsv, run, saveIdea, job };
+  return { COLUMNS, parseDate, parseRow, extractPage, fitsAddress, readIdea, showMoreButton, toCsv, run, saveIdea, job };
 })();
 
 if (typeof module !== "undefined") module.exports = ideaExport;

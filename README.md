@@ -419,7 +419,7 @@ Start-Process .\data\ideaexchange\IdeaExchange.xlsx
 This works offline. It uses the full list on this PC, adds new extension files from the configured Downloads folder and writes a private workbook. A fresh clone starts with the 30 starter ideas from the public list. The workbook is written by XlsxWriter, a free Python library in `requirements.txt`. If the command says it is missing, run `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` once. No AI app is needed.
 
 - **Overview** shows coverage, changes and shortlist counts by product, starting with Sales and Service. Blank browser dates mean only saved files are available.
-- On **Ideas**, use the column filters to pick products, include Open or partially delivered requests, show new ideas and status changes, or sort Point change largest first. Each View idea link opens the original request. Snippets appear when available from a browser pull.
+- On **Ideas**, use the column filters to pick products, include Open or partially delivered requests, show new ideas and status changes, or sort Point change largest first. Each View idea link opens the original request. Snippets show the first 200 characters of the saved idea text, when there is one.
 - Enter decisions and plain-text notes in **Decision** and **Notes**. Filter Decision to Shortlist for your picks. Save before closing. These two columns follow each idea ID across refreshes. Other edits, extra sheets and custom formatting are replaced. Leave the Ideas sheet, column names and IDs intact.
 - The first snapshot is the baseline. New means first observed here. Changes compare against the previous observation for that idea. A blank change means no comparison is available. Rebuilding without new data keeps the last comparison.
 
