@@ -463,7 +463,7 @@ Load it once:
 
 1. In Chrome, open `chrome://extensions`.
 2. Turn on **Developer mode** (top right).
-3. Click **Load unpacked** and pick the folder `D:\Projects\Pain_Point_Finder\extension`.
+3. Click **Load unpacked** and pick the `extension` folder inside this project.
 4. Click the puzzle icon in the toolbar and pin **IdeaExchange list to CSV**.
 
 Export a page:

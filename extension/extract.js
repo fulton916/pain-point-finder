@@ -2,7 +2,7 @@
 // or distribute this software without written permission.
 
 // Reads the ideas shown on the open IdeaExchange list page (issue #102). popup.js injects it on Sean's click.
-// Asked for more ideas than the page shows, it clicks the page's own "Show more" button, one click every
+// Asked for more ideas than the page shows, it clicks the page's own "View more results" button, one click every
 // SHOW_MORE_DELAY_MS, until the list holds that many (Sean's decision, 2026-12-20). It never opens an idea or
 // calls the site's search itself, and it stops at once on Stop. A value it can't read stays empty.
 // `var`, not `const`: a second click runs this file again in the same page.
