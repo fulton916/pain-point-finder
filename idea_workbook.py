@@ -114,11 +114,12 @@ IDEA_COLUMNS = [("Idea", 50, "text"), ("Product", 25, "text"), ("Points", 13, "n
                 ("Prior points", 17, "number"), ("Last seen", 16, "date"), ("Posted", 16, "date"),
                 ("First seen", 16, "date"), ("Snippet", 58, "text"), ("Link", 16, "link"), ("Idea ID", 23, "text")]
 OVERVIEW_COLUMNS = [("Product", 34), ("Saved", 14), ("New", 12), ("Gained points", 17), ("Status changed", 17),
-                    ("Shortlisted", 17), ("Last browser pull", 20), ("Pulled ideas", 19)]
+                    ("Shortlisted", 17), ("Last browser pull", 20), ("Pulled ideas", 19), ("Coverage", 14)]
 FOOTNOTES = (
     "Open Ideas to filter by product, sort by point change or mark a decision. Your notes follow the idea ID.",
     "New means first seen in this collection. Changes compare the two most recent observations of each idea.",
     "Saved includes earlier ideas outside this pull. A blank browser date means the product has only local data.",
+    "Partial coverage means the site would not show every idea in that product, so some are missing here.",
     "Sources are the local IdeaExchange list and saved observations. Each View idea link opens the original request.")
 WRAPPED = {"Idea": 43, "Notes": 32, "Status change": 36, "Snippet": 50}  # characters that fit on one line
 
@@ -223,9 +224,11 @@ def render(path, state, edits):
             if pulled:
                 summary.write_datetime(i, 6, day(pulled["date"]), formats["date"])
                 summary.write_number(i, 7, pulled["count"], formats["number"])
+                summary.write_string(i, 8, "Partial" if pulled.get("partial") else "Full", formats["text"])
             else:
                 summary.write_blank(i, 6, None, formats["date"])
                 summary.write_blank(i, 7, None, formats["number"])
+                summary.write_blank(i, 8, None, formats["text"])
         total = style(navy, 11, bold=True, bg_color="#E7EFF6", num_format="#,##0")
         summary.set_row(last, 28)
         summary.write_string(last, 0, "All products", total)

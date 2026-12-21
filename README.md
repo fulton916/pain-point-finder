@@ -444,7 +444,9 @@ Choose **one** of the following commands when you want a new pull. The first use
 .\.venv\Scripts\python.exe ppf.py ideas refresh --all
 ```
 
-The command opens a separate Chrome session, follows the visible product filter and View more results across all statuses, merges by idea ID and writes the workbook. Leave the browser alone while it runs. There is no fixed row cap or automatic schedule. The site can still limit results. An end-of-list signal does not guarantee access to every idea Salesforce holds.
+The command opens a separate Chrome session, follows the visible product filter and View more results across all statuses, merges by idea ID and writes the workbook. Leave the browser alone while it runs. There is no automatic schedule. An end-of-list signal does not guarantee access to every idea Salesforce holds.
+
+The site shows only about 2,000 ideas per list. When a category is longer, the command reads its sub-categories one by one, and reads a long sub-category from both ends (most points first, then fewest). A category it still can't read in full is saved and marked **Partial** in the output and in the Overview's Coverage column. A pull of a big category can take an hour or more.
 
 If interrupted, rerun the same command within 24 hours. Completed categories are reused. After that the pull starts over, so old points are never saved as today's. A partially loaded list must replay its page clicks to reach the saved IDs because the site has no supported resume link. Use `--restart` to discard the pending selection and begin another pull. An uncertain end, timeout or changed list reports incomplete coverage and leaves the previous review available. See [the collection notes](docs/sources.md#ideaexchange-review-and-browser-collection-110).
 
