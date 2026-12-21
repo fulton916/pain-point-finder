@@ -95,10 +95,11 @@ var ideaExport = (() => {
       // Only the content paragraph holds the actual request.
       if (snippet || node.nodeType !== 1 || !node.matches('p, .idea-result-description__content')) return;
       const text = clean(textsOf(node).join(" "));
+      // The page's own box for the text is always the text, even when it repeats the title or says "Created by".
+      if (text && node.matches(".idea-result-description__content")) { snippet = text; return; }
       if (!text || Object.values(row).includes(text) || /^(posted|submitted|created)\b.*\bby\b/i.test(text)
           || node.querySelector('a[href*="user-profile"]')) return;
-      if (node.matches(".idea-result-description__content")) snippet = text;
-      else if (!fallback && !node.closest(".idea-result-description__container")) fallback = text;
+      if (!fallback && !node.closest(".idea-result-description__container")) fallback = text;
     });
     return snippet || fallback;
   }
