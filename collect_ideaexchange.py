@@ -18,7 +18,7 @@ from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, urlsplit
 
 from common import ROOT
-from import_ideaexchange import idea_key
+from import_ideaexchange import IDEA_URL, idea_key
 
 SEARCH = "https://ideas.salesforce.com/s/search"
 CATEGORY = re.compile(r"^(?:product\s+)?categor(?:y|ies)(?:\s*\(\d+\))?\s*:?$", re.I)
@@ -130,6 +130,7 @@ def browser(until=None):
         from playwright.sync_api import sync_playwright, Error
     except ImportError:
         raise ValueError("Install the optional browser dependencies with python -m pip install -r requirements-ideas.txt")
+    refused = ""
     try:
         with sync_playwright() as engine:
             chrome = engine.chromium.launch(channel="chrome", headless=False)
@@ -144,8 +145,15 @@ def browser(until=None):
                     finally:
                         chrome.close()
             finally:
+                refused = _run.refused
                 _run.until, _run.refused = None, ""
-    except Error as exc:
+    except (Error, Incomplete) as exc:
+        if isinstance(exc, Refused):
+            raise
+        if refused:  # a wait ended before alive() could see it
+            raise Refused(refused) from exc
+        if isinstance(exc, Incomplete):
+            raise
         if DROPPED.search(str(exc)):
             raise Refused("The site dropped the connection. Check your internet and wait before you rerun.") from exc
         raise Incomplete(f"Browser interrupted. Check Chrome and rerun the same command. {str(exc).splitlines()[0]}") from exc
@@ -181,7 +189,12 @@ def filter_options(page):
     group = page.get_by_role("group", name=CATEGORY)
     toggle = page.get_by_role("button", name=CATEGORY)
     heading = page.get_by_text(CATEGORY)
-    native.or_(group).or_(toggle).or_(heading).filter(visible=True).first.wait_for(state="visible")
+    try:
+        native.or_(group).or_(toggle).or_(heading).filter(visible=True).first.wait_for(state="visible")
+    except Exception:
+        if page.evaluate(READ)["blocked"]:
+            raise Refused(TURNED_AWAY)
+        raise
     if native.count() and native.first.evaluate("e => e.tagName") == "SELECT":
         control = native.first
         control.locator("option").nth(1).wait_for(state="attached")
@@ -263,6 +276,11 @@ def resolve(available, requested):
     return chosen
 
 
+# What a page says when the site turns us away, although it answers 200. Never matched against ideas or comments.
+BLOCKED = "too many requests|try again later|access denied|unusual traffic|(?:complete|solve) the captcha|are (?:a )?human"
+TURNED_AWAY = "The site says there are too many requests, or turns the request away. Wait before you rerun."
+
+
 # Count the actual cards, not links (a card can have more than one). Don't interpret a timeout
 # or a button disabled during a network request as an end marker.
 READ = r"""() => {
@@ -273,9 +291,9 @@ READ = r"""() => {
   return {rows, more: Boolean(ideaExport.showMoreButton(document)),
     shown: number(count?.[1]), total: number(count?.[2]),
     empty: /no (?:matching )?(?:ideas|results) (?:were )?found|did not find any matches/i.test(pageText),
-    blocked: /too many requests|try again later/i.test(pageText),
+    blocked: /BLOCKED/i.test(pageText),
     capped: /showing (?:only |the )?first |result limit reached/i.test(pageText)};
-}"""
+}""".replace("BLOCKED", BLOCKED)
 BUSY = '[aria-busy="true"]:visible, [role="progressbar"]:visible, lightning-spinner:visible'
 MORE = re.compile(r"^(?:show|load|view|see) more(?: results| ideas)?$", re.I)
 
@@ -297,7 +315,7 @@ def batch(page, category, previous, accepted=frozenset()):
             state = page.evaluate(READ)
             rows = state["rows"]
             if state["blocked"]:
-                raise Refused("The site says there are too many requests or to try again later. Wait before you rerun.")
+                raise Refused(TURNED_AWAY)
             if state["capped"] and previous and len(rows) <= previous:
                 return state
             if not rows and state["empty"] and not previous:
@@ -479,7 +497,8 @@ def split(page, name, capped, folder: Path):
 def pull(page, directory: Path, requested, restart=False):
     """Save each category independently. The caller publishes a snapshot only after all succeed."""
     controls = filter_options(page)
-    names = resolve(controls, requested)
+    # Sub-categories first: a misspelled one is found out only on the site, and should not cost a long list.
+    names = sorted(resolve(controls, requested), key=lambda n: n in controls)
     manifest = directory / "pending.json"
     job = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() and not restart else None
     if job and time.time_ns() - int(job["id"]) > RESUME_HOURS * 3600 * 10**9:
@@ -543,8 +562,8 @@ READ_IDEA = r"""() => {
   if (!window.ideaExport) return null;
   const idea = ideaExport.readIdea(document, location.href);
   const words = idea ? "" : ideaExport.extractPage(document, true).pageText;
-  return {idea, blocked: /too many requests|try again later|access denied|unusual traffic|captcha/i.test(words)};
-}"""
+  return {idea, blocked: /BLOCKED/i.test(words)};
+}""".replace("BLOCKED", BLOCKED)
 
 
 def read_idea(page, url):
@@ -563,7 +582,8 @@ def read_idea(page, url):
     while time.monotonic() < deadline:
         alive()
         address = urlsplit(page.url)
-        if address.netloc != "ideas.salesforce.com" or "login" in address.path.lower():
+        # An idea's address ends in its title's words, so "login" means a sign-in page only elsewhere.
+        if address.netloc != "ideas.salesforce.com" or not IDEA_URL.match(page.url) and "login" in address.path.lower():
             raise Refused("The idea page redirected. Check access.")
         state = page.evaluate(READ_IDEA)
         if state is None:  # the page loaded itself again
@@ -575,6 +595,6 @@ def read_idea(page, url):
         elif state["idea"] and (state["idea"]["text"] or time.monotonic() - since >= SETTLE):
             return state["idea"] if idea_key(state["idea"]["url"]) == idea_key(url) else None
         elif state["blocked"] and time.monotonic() - since >= SETTLE:
-            raise Refused("The site turned the request away or asks to try again later. Wait before you rerun.")
+            raise Refused(TURNED_AWAY)
         page.wait_for_timeout(400)
     raise Incomplete(f"{url} did not show its idea.")

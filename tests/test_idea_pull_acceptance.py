@@ -9,6 +9,7 @@ import io
 import logging
 import os
 import sqlite3
+import sys
 import tempfile
 import time
 import unittest
@@ -398,7 +399,9 @@ class RealBrowserLimit(unittest.TestCase):
     def test_limit_set_while_open_and_cleared_after(self):
         real = collector.browser.__wrapped__ if hasattr(collector.browser, "__wrapped__") else None
         self.assertIsNotNone(real)
-        with patch("playwright.sync_api.sync_playwright") as driver:
+        driver = MagicMock()  # CI has no Playwright, so the whole module is a stand-in
+        api = SimpleNamespace(sync_playwright=driver, Error=type("Error", (Exception,), {}))
+        with patch.dict(sys.modules, {"playwright": SimpleNamespace(sync_api=api), "playwright.sync_api": api}):
             chrome = driver.return_value.__enter__.return_value.chromium.launch.return_value
             chrome.new_browser_cdp_session.return_value.send.return_value = {"processInfo": []}
             until = time.monotonic() + 50

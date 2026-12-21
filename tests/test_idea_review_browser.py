@@ -211,9 +211,17 @@ class OfflineChrome(unittest.TestCase):
         self.assertEqual({k: len(v) for k, v in data.items()}, {"Sales - Accounts and Contacts": 4})
         with patch.object(browser, "choose", side_effect=AssertionError("read a finished list again")):
             self.assertEqual(browser.pull(self.page, self.directory, ["Sales - Accounts and Contacts"]), data)
-        with self.assertRaisesRegex(ValueError, "Available: accounts-contacts, leads"):
-            browser.pull(self.page, self.directory, ["Sales - Bogus"], restart=True)
+        with self.assertRaisesRegex(ValueError, "Available: accounts-contacts, leads"), \
+                patch.object(browser, "collect", side_effect=AssertionError("read a list before checking the name")):
+            browser.pull(self.page, self.directory, ["Service", "Sales - Bogus"], restart=True)
         self.assertFalse((self.directory / "pending.json").exists())
+
+
+    def test_a_refusal_in_place_of_the_filter(self):
+        self.html = "<h1>Access Denied</h1><p>You don't have permission.</p>"
+        self.page.set_default_timeout(1500)
+        with self.assertRaises(browser.Refused):
+            browser.filter_options(self.page)
 
 
 class IdeaPage(OfflineChrome):
@@ -238,6 +246,14 @@ class IdeaPage(OfflineChrome):
         self.assertTrue(idea["text"].endswith("by size"))
         for word in ("Person", "I want this", "Not planned this year"):
             self.assertNotIn(word, str(idea))
+
+    def test_login_in_an_idea_title_is_not_a_sign_in_page(self):
+        self.html = self.html.replace("sort the sock drawer", "show login history").replace(
+            "<script>", f'<script>history.replaceState(0, "", "{self.URL}/show-login-history");', 1)
+        self.assertEqual(browser.read_idea(self.page, self.URL)["title"], "Made-up: show login history")
+        self.html = '<script>history.replaceState(0, "", "/s/login/")</script>'
+        with self.assertRaises(browser.Refused):
+            browser.read_idea(self.page, self.URL)
 
     def test_text_that_arrives_late_is_waited_for(self):
         self.html = self.html.replace("put(detail.querySelector(\"lightning-rich\"),",
@@ -290,3 +306,9 @@ class RealBrowser(unittest.TestCase):
                                                            content_type="text/html", body="<script>fetch('/data')</script>"))
             with patch.object(browser, "DELAY", 0):
                 browser.read_idea(page, IdeaPage.URL)
+        # The same answer while Playwright itself is waiting, as in filter_options().
+        with self.assertRaises(browser.Refused), browser.browser() as page:
+            page.route("**/*", lambda route: route.fulfill(status=429 if "data" in route.request.url else 200,
+                                                           content_type="text/html", body="<script>fetch('/data')</script>"))
+            page.goto(browser.SEARCH)
+            page.locator("#never").wait_for(timeout=1500)

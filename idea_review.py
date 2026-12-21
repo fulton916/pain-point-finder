@@ -335,10 +335,11 @@ def pull(cfg, local, name, hours=None, restart=False):
     until = started + hours * 3600 if hours else None
     before = ie.read_rows(local) if local.exists() else []
     places = {r.get("category") or "" for r in before}
-    if " - " not in name and not any(collector.same_place(p, name) for p in places):
+    if not restart and " - " not in name and not any(collector.same_place(p, name) for p in places):
         inside = sorted(p for p in places if collector.plain(p.partition(" - ")[2]) == collector.plain(name))
         if inside:
-            raise ValueError(f"{name!r} is a sub-category. Use: {' or '.join(repr(p) for p in inside)}")
+            raise ValueError(f"{name!r} is a sub-category. Use: {' or '.join(repr(p) for p in inside)}. "
+                             "If the site has a category of that name too, add --restart.")
     if restart:
         (directory / "pending.json").unlink(missing_ok=True)
     listed = False
@@ -350,7 +351,16 @@ def pull(cfg, local, name, hours=None, restart=False):
             name = known
             print(f"{name}: the list was read on {read['date'][:16].replace('T', ' ')}, less than {collector.RESUME_HOURS} "
                   "hours ago, so it is not read again. --restart reads it again.")
-    todo, tried, unread, current = None, set(), [], None
+    # Ideas that did not load in an earlier run go last, so they never keep the others waiting.
+    failures = directory / "unreadable.json"
+    failed = set(load_json(failures, []))
+    todo, unread, current = None, [], None
+
+    def note(url, bad):
+        if bad != (url in failed):
+            (failed.add if bad else failed.discard)(url)
+            collector.write_json(failures, sorted(failed))
+
     opened = stalls = restarts = 0
     why, code = "", 0
     while True:
@@ -367,7 +377,8 @@ def pull(cfg, local, name, hours=None, restart=False):
                 review(cfg, local, results)
                 listed, stalls = True, 0
             if todo is None:
-                todo = deque(r for r in ie.read_rows(local) if collector.same_place(r["category"], name) and not has_text(r))
+                todo = deque(sorted((r for r in ie.read_rows(local) if collector.same_place(r["category"], name)
+                                     and not has_text(r)), key=lambda r: r["url"] in failed))
                 print(f"{name}: {len(todo):,} ideas need their full text.", flush=True)
             if todo:
                 with collector.browser(until) as page:
@@ -380,10 +391,12 @@ def pull(cfg, local, name, hours=None, restart=False):
                         todo.popleft()
                         if card:
                             ie.save_idea(local, current["url"], card)
+                            note(current["url"], False)
                             opened += 1
                             if opened % 25 == 0:
                                 print(f"{name}: {opened:,} texts saved, {len(todo):,} to go.", flush=True)
                         else:
+                            note(current["url"], True)
                             unread.append(current["url"])
                         current, stalls = None, 0
             break
@@ -397,12 +410,12 @@ def pull(cfg, local, name, hours=None, restart=False):
             stalls += 1
             if current:  # the others first, then this one once more
                 todo.popleft()
-                if current["url"] in tried:
+                if current["url"] in failed:
                     unread.append(current["url"])
                 else:
-                    tried.add(current["url"])
+                    note(current["url"], True)
                     todo.append(current)
-            if stalls >= MAX_STALLS and (not current or any(r["url"] not in tried for r in todo)):
+            if stalls >= MAX_STALLS and (not current or any(r["url"] not in failed for r in todo)):
                 why, code = f"STOPPED: no progress after {stalls} tries. {exc}", 2
                 break
             if todo or not current:

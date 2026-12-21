@@ -420,11 +420,11 @@ def save_rows(path: Path, rows: list[dict]) -> None:
 
 
 def save_idea(path: Path, url: str, card: dict) -> None:
-    """Put what one idea's own page says into the list, at once. An idea whose page holds no text is done too:
-    there is nothing more to read. The page's category is used only when the list has none."""
+    """Put the text of one idea's own page into the list, at once. An idea whose page holds no text is done too:
+    there is nothing more to read. Points and status stay as the list gave them, because the review compares those
+    from one reading of the list to the next."""
     def edit(row):
-        row = merge_rows([row], [{**card, "text_status": PAGE,
-                                  "category": "" if row.get("category") else card["category"]}])[0][0]
+        keep_text(row, card["text"], PAGE)
         if not card["text"] and not row.get("text"):
             row["text_status"] = PAGE
         return row

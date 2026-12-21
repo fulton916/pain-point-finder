@@ -155,6 +155,23 @@ class Pull(unittest.TestCase):
         self.assertEqual((code, site.opened), (2, [1, 2, 3]))
         self.assertIn("no progress after 3 tries", out)
 
+    def test_three_dead_ideas_at_the_top_do_not_block_the_next_run(self):
+        dead = {n: [collector.Incomplete("No idea.")] * 9 for n in (1, 2, 3)}
+        self.assertEqual(self.run_on(Site([card(n) for n in range(1, 6)], dead), "pull", "Slack")[0], 2)
+        site = Site([], dead)
+        code, out = self.run_on(site, "pull", "Slack")
+        self.assertEqual((code, site.opened, self.full()), (0, [4, 5, 1, 2, 3], {4, 5}))
+        self.assertIn("Not readable on the site (3)", out)
+
+    def test_new_marks_and_points_stay_for_the_review(self):
+        self.run_on(Site([card(1)]), "pull", "Slack")
+        site = Site([card(1), card(2, points=500)])
+        self.run_on(site, "pull", "Slack", "--restart")  # the page of idea 2 shows other points than the list
+        with redirect_stdout(io.StringIO()):
+            review.review(self.cfg, self.db)
+        idea = review.last_snapshot(self.db)["ideas"][ie.idea_key(card(2)["url"])]
+        self.assertEqual((idea["points"], idea["new"]), ("500", True))
+
     def test_dead_and_empty_ideas_do_not_hold_up_the_rest(self):
         site = Site([card(1), card(2), dict(card(3), text="", text_status=""), card(4)],
                     {1: ["gone"], 2: [collector.Incomplete("No idea.")] * 2, 3: ["empty"]})
@@ -179,6 +196,9 @@ class Pull(unittest.TestCase):
             self.assertEqual(self.run_on(site, "pull", "Knowledge")[0], 2)
         self.assertIn("Service - Knowledge", logs.output[0])
         self.assertEqual(site.chromes, 0)
+        site = Site([card(2, "Knowledge - Articles")])
+        self.assertEqual(self.run_on(site, "pull", "Knowledge", "--restart")[0], 0)
+        self.assertEqual(site.opened, [2])
 
     def test_status_shows_done_and_left_per_category(self):
         ie.save_rows(self.db, [card(1), dict(card(2), text="Short.", text_status=ie.PAGE), card(3, "Service - Knowledge"),
