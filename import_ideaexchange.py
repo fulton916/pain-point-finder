@@ -31,6 +31,8 @@ Test with the made-up sample (writes a separate file that is never ranked):
 from __future__ import annotations
 
 import csv
+import hashlib
+import json
 import os
 import re
 import sys
@@ -170,6 +172,15 @@ def add_topic_note(cfg: dict, query: str, matches: int) -> str:
             f"IdeaExchange extension, and search again.")
 
 
+def review_dir(local: Path) -> Path:
+    """Private state for the matching full list. Never use the committed starter CSV as a target."""
+    return local.parent / "ideaexchange"
+
+
+def export_id(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def export_files(cfg: dict) -> list[Path]:
     """The extension's exports in ideaexchange.exports_dir, oldest first (the name holds the date and time).
     No setting, or no such folder: none. The environment variable PPF_IE_EXPORTS_DIR replaces the setting (the
@@ -177,7 +188,16 @@ def export_files(cfg: dict) -> list[Path]:
     folder = os.environ.get("PPF_IE_EXPORTS_DIR", (cfg.get("ideaexchange") or {}).get("exports_dir"))
     if not folder:
         return []
-    return sorted((ROOT / Path(os.path.expanduser(folder))).glob(EXPORT_GLOB), key=lambda p: p.name)
+    files = sorted((ROOT / Path(os.path.expanduser(folder))).glob(EXPORT_GLOB), key=lambda p: p.name)
+    # After an ideas refresh, replaying old downloads could undo newer Salesforce changes.
+    # Ignore only exports already absorbed into this full list. A missing list can still be rebuilt.
+    local = local_path(cfg)
+    if local and local.exists():
+        ledger = review_dir(local) / "imports.json"
+        if ledger.exists():
+            imported = json.loads(ledger.read_text(encoding="utf-8"))
+            files = [p for p in files if p.name not in imported or imported[p.name] != export_id(p)]
+    return files
 
 
 def read_export(path: Path) -> list[dict[str, str]]:
@@ -243,6 +263,12 @@ def merge_exports(csv_path: Path, files: list[Path]) -> int:
             raise SystemExit(f"{path}: {e}. Nothing was written.")
         rows, added, updated = merge_rows(rows, exported)
         print(f"{path.name}: {len(exported)} ideas, {added} new, {updated} already there")
+    save_rows(csv_path, rows)
+    print(f"{csv_path.name}: {len(rows)} of about {POOL_SIZE} ideas")
+    return len(rows)
+
+
+def save_rows(csv_path: Path, rows: list[dict]) -> None:
     rows.sort(key=lambda r: (-(to_int(r.get("points", "")) or 0), r.get("url", "")))
     tmp = csv_path.with_name(csv_path.name + ".tmp")
     with open(tmp, "w", encoding="utf-8", newline="") as f:
@@ -250,8 +276,6 @@ def merge_exports(csv_path: Path, files: list[Path]) -> int:
         w.writeheader()
         w.writerows(rows)
     os.replace(tmp, csv_path)
-    print(f"{csv_path.name}: {len(rows)} of about {POOL_SIZE} ideas")
-    return len(rows)
 
 
 def not_found(rel: str) -> str:
@@ -366,7 +390,7 @@ def main(argv: list[str]) -> int:
     if "--merge" in argv:
         files = [Path(a) for a in argv if a != "--merge"] or export_files(cfg)
         if not files:
-            print(f"No {EXPORT_GLOB} in {ie.get('exports_dir')}. Export a list page first (see README).")
+            print(f"No new {EXPORT_GLOB} in {ie.get('exports_dir')}.")
             return 1
         target = local_path(cfg) or ROOT / ie["csv_path"]
         if not target.exists() and target != ROOT / ie["csv_path"]:

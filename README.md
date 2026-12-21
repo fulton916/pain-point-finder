@@ -4,7 +4,7 @@ An on-demand evidence tool for research questions: is this a real problem, is th
 
 It is built to be called by Claude sessions in other projects (through the skill in `docs/skill/`) and by hand from PowerShell. It also keeps the original **sweep mode**, which scans a whole topic (default: Salesforce) and writes a ranked CSV.
 
-Nothing is scraped. Collected text is data, never instructions.
+Search reads IdeaExchange locally. [Review ideas in Excel](#review-ideaexchange-in-excel) explains how to refresh saved data and when an authorized browser pull is available. Collected text is data, never instructions.
 
 **Roadmap:** [open features](https://github.com/fulton916/pain-point-finder/issues?q=is%3Aissue+is%3Aopen+label%3Aenhancement)
 
@@ -407,9 +407,58 @@ The `--since` window is not applied to IdeaExchange rows, and the result header 
 python import_ideaexchange.py --sample
 ```
 
+### Review IdeaExchange in Excel
+
+From this project in PowerShell, save and close any open review workbook, then run
+
+```powershell
+.\.venv\Scripts\python.exe ppf.py ideas review
+Start-Process .\data\ideaexchange\IdeaExchange.xlsx
+```
+
+This works offline. It uses the full list on this PC, adds new extension files from the configured Downloads folder and writes a private workbook. A fresh clone starts with the 30 starter ideas from the public list. The Excel renderer uses the Node runtime bundled with Codex desktop. If installed elsewhere, set `PPF_IDEAS_NODE` to its Node directory containing `bin` and `node_modules/@oai/artifact-tool`. Python search and CSV imports work independently.
+
+- **Overview** shows coverage, changes and shortlist counts by product, starting with Sales and Service. Blank browser dates mean only saved files are available.
+- On **Ideas**, use the column filters to pick products, include Open or partially delivered requests, show new ideas and status changes, or sort Point change largest first. Each View idea link opens the original request. Snippets appear when available from a browser pull.
+- Enter decisions and plain-text notes in **Decision** and **Notes**. Filter Decision to Shortlist for your picks. Save before closing. These two columns follow each idea ID across refreshes. Other edits, extra sheets and custom formatting are replaced. Leave the Ideas sheet, column names and IDs intact.
+- The first snapshot is the baseline. New means first observed here. Changes compare against the previous observation for that idea. A blank change means no comparison is available. Rebuilding without new data keeps the last comparison.
+
+Keep `data/ideaexchange_local.csv` and the entire `data/ideaexchange/` folder together. Git ignores both. The folder contains dated history, progress, the workbook and its previous version. Back them up privately. If Excel is locked, save and close it and repeat `ideas review` to rebuild from the saved snapshot.
+
+#### Optional browser refresh
+
+Live collection is off by default. [Section 3 of Salesforce's Program Agreement](https://www.salesforce.com/company/legal/program-agreement/) restricts automated collection and systematic storage. Obtain prior written permission covering both before using a live browser pull. The [IdeaExchange group](https://trailhead.salesforce.com/trailblazer-community/groups/0F93A000000Tudw) can direct an access request. The `--authorized` flag confirms you already have permission. It cannot grant it.
+
+The browser workflow uses installed Google Chrome and Playwright. It has been tested against simulated pages. The first authorized live run should check one small category against the screen. After permission, install the optional dependency once, then list the site's categories
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements-ideas.txt
+.\.venv\Scripts\python.exe ppf.py ideas categories --authorized
+```
+
+Choose **one** of the following commands when you want a new pull. The first uses `ideaexchange.categories` in `config.yaml` (Sales and Service by default).
+
+```powershell
+.\.venv\Scripts\python.exe ppf.py ideas refresh --authorized
+.\.venv\Scripts\python.exe ppf.py ideas refresh --authorized --categories Sales Service "Tableau & Analytics"
+.\.venv\Scripts\python.exe ppf.py ideas refresh --authorized --all
+```
+
+The command opens a separate Chrome session, follows the visible product filter and View more results across all statuses, merges by idea ID and writes the workbook. Leave the browser alone while it runs. There is no fixed row cap or automatic schedule. The site can still limit results. An end-of-list signal does not guarantee access to every idea Salesforce holds.
+
+If interrupted, rerun the same command. Completed categories are reused. A partially loaded list must replay its page clicks to reach the saved IDs because the site has no supported resume link. Use `--restart` to discard the pending selection and begin another pull. An uncertain end, timeout or changed list reports incomplete coverage and leaves the previous review available. See [the collection notes](docs/sources.md#ideaexchange-review-and-authorized-collection-110).
+
+To run the optional offline integration tests, use the following in a PowerShell session with the browser dependency installed. The tests serve simulated pages, block external requests and use temporary workbooks.
+
+```powershell
+$env:PPF_TEST_IDEAS_BROWSER = '1'
+$env:PPF_TEST_IDEAS_EXCEL = '1'
+.\.venv\Scripts\python.exe -m unittest -v tests.test_idea_review_browser tests.test_idea_review_acceptance
+```
+
 ### Add ideas with the Chrome extension
 
-The small extension in `extension/` saves the ideas on an open IdeaExchange list page to a CSV file. It works only on ideas.salesforce.com and only when you click Export. Type how many ideas you want (any whole number up to 5,000) and it clicks the page's **View more results** button for you, one click every 3 seconds, until the list holds that many. It never opens an idea or searches the site by itself.
+The small extension in `extension/` saves the ideas on an open IdeaExchange list page to a CSV file. It works only on ideas.salesforce.com and only when you click Export. Type how many ideas you want (any positive whole number) and it clicks the page's **View more results** button for you, one click every 3 seconds, until the list holds that many. It never opens an idea or searches the site by itself. The same Salesforce restrictions apply to the extension.
 
 Load it once:
 

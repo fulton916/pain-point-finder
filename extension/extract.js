@@ -9,11 +9,11 @@
 var ideaExport = (() => {
   const COLUMNS = ["title", "url", "points", "status", "substatus", "posted_date", "category"];
   const STATUSES = ["Open", "In Development", "Delivered", "Archived"];
-  const SUBSTATUSES = ["Partial", "Not Planned", "Complete", "Building", "Submitted", "Never", "On Roadmap", "Beta Testing"];
+  const SUBSTATUSES = ["Partial", "Not Planned", "Complete", "Building", "Submitted", "Never", "On Roadmap", "Beta Testing",
+    "More Information Required", "Merged", "Low Activity", "Bug or Support Issue", "Retired Product or Feature"];
   const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
   const SHOW_MORE_DELAY_MS = 3000; // a person's pace, between one click's new rows and the next click
   const WAIT_FOR_ROWS_MS = 20000; // no new ideas this long after a click: the list has ended
-  const MAX_IDEAS = 5000;
   const IDEA_LINK = /\/s\/idea\/([a-zA-Z0-9]{15,18})(?=[/?#]|$)/;
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
   const known = (list, s) => list.find((v) => v.toLowerCase() === s.toLowerCase()) || "";
@@ -82,7 +82,21 @@ var ideaExport = (() => {
     return out;
   }
 
-  function extractPage(doc) {
+  // The desktop review also keeps the short description shown on the list. Never use author metadata
+  // or an arbitrary piece of the card as a substitute. The widget's seven CSV columns stay unchanged.
+  function snippetOf(card, row) {
+    let snippet = "";
+    walk(card, (node) => {
+      if (snippet || node.nodeType !== 1 || !node.matches('p, [class*="description" i], [class*="snippet" i]')) return;
+      const text = clean(textsOf(node).join(" "));
+      if (!text || Object.values(row).includes(text) || /^(posted|submitted|created)\b.*\bby\b/i.test(text)
+          || node.querySelector('a[href*="user-profile"]')) return;
+      snippet = text;
+    });
+    return snippet;
+  }
+
+  function extractPage(doc, withSnippets = false) {
     const links = new Map(); // idea id -> its links
     const idsUnder = new Map(); // element -> the idea ids inside it
     walk(doc.body, (n) => {
@@ -101,13 +115,15 @@ var ideaExport = (() => {
       const title = names[0] || "";
       // The row is the biggest box that holds this idea and no other. With one idea on the page that would be
       // the whole page, so there it is the smallest box that has points, a status and a date.
-      let row = null;
+      let row = null, card = null;
       for (let p = anchors[0]; p && idsUnder.has(p) && idsUnder.get(p).size === 1; p = parentOf(p)) {
         if (p.nodeType !== 1) continue;
+        card = p;
         row = parseRow(title, textsOf(p));
         if (links.size === 1 && row.points && row.status && row.posted_date) break;
       }
       if (!title || !row || !(row.points || row.status)) { skipped += 1; continue; } // a link outside the list
+      if (withSnippets) row.snippet = snippetOf(card, row);
       rows.push({ ...row, url: `https://ideas.salesforce.com/s/idea/${id}` });
     }
     const missing = {};
@@ -174,7 +190,7 @@ var ideaExport = (() => {
           await sleep(500);
           page = extractPage(doc);
         }
-        if (page.rows.length === before) { job.done = job.stop ? "stopped" : "end"; break; }
+        if (page.rows.length === before) { job.done = job.stop ? "stopped" : "stalled"; break; }
         job.loaded = page.rows.length;
         if (page.rows.length < want) await sleep(SHOW_MORE_DELAY_MS);
       }
@@ -196,7 +212,7 @@ var ideaExport = (() => {
     }
   }
 
-  return { COLUMNS, MAX_IDEAS, parseDate, parseRow, extractPage, toCsv, run, job };
+  return { COLUMNS, parseDate, parseRow, extractPage, showMoreButton, toCsv, run, job };
 })();
 
 if (typeof module !== "undefined") module.exports = ideaExport;

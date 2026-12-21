@@ -943,6 +943,9 @@ def build_parser() -> argparse.ArgumentParser:
                         "or a Claude caller")
     d.set_defaults(func=cmd_doctor)
 
+    from idea_review import add_commands
+    add_commands(sub)
+
     w = sub.add_parser("sweep", help="batch mode: every config keyword and repo, then rank to data/output")
     w.set_defaults(func=cmd_sweep)
     return p

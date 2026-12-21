@@ -30,3 +30,5 @@ ideaexchange-export-*.csv
 # The full IdeaExchange list, kept on this PC only (issue #102): the repo is public
 data/ideaexchange_local.csv
 data/ideaexchange_local.csv.tmp
+# Private review workbook, notes, checkpoints, downloads ledger and history
+data/ideaexchange/

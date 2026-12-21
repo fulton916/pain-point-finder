@@ -4,7 +4,6 @@
 // The popup. Nothing runs before Sean clicks Export. Asked for more ideas than the page shows, the page clicks
 // its own "Show more" button every few seconds (extract.js), and keeps going if this popup closes.
 const LIST_PAGE = /^https:\/\/ideas\.salesforce\.com\/s\/search(?=[/?#]|$)/;
-const MAX_IDEAS = 5000;
 const $ = (id) => document.getElementById(id);
 const button = $("export");
 const stopButton = $("stop");
@@ -31,6 +30,7 @@ function report(job) {
   if (job.done.startsWith("error")) return say(`The page could not be read (${job.done.slice(7)}). Reload it, then try again.`, true);
   const short = job.want && job.rows < job.want
     ? ({ stopped: `\nStopped at ${count(job.rows)}.`,
+        stalled: "\nIncomplete. No new results appeared within 20 seconds.",
         nobutton: `\nNo "View more results" button was found, so only the ${count(job.rows)} shown were saved.` }[job.done]
        || `\nThe list ended at ${count(job.rows)}, fewer than ${job.want.toLocaleString("en-US")}.`)
     : "";
@@ -57,9 +57,9 @@ async function follow() {
 async function start() {
   const raw = wantBox.value.trim();
   const want = raw === "" ? 0 : Number(raw);
-  if (raw !== "" && !(Number.isInteger(want) && want >= 1 && want <= MAX_IDEAS)) {
+  if (raw !== "" && !(Number.isSafeInteger(want) && want >= 1)) {
     wantBox.focus();
-    return say(`Type a whole number from 1 to ${MAX_IDEAS.toLocaleString("en-US")}, or leave it empty.`, true);
+    return say("Type a positive whole number, or leave it empty.", true);
   }
   button.disabled = true;
   say("Reading the page…");

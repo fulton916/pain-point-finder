@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Sean R Fulton. All rights reserved. Offline test data only. -->
+<html lang="en"><head><meta charset="UTF-8"><title>Sample list</title></head>
+<body>
+  <label>Product Category
+    <select id="product"><option>All</option><option>Sales</option><option>Service</option><option>Sample cloud</option></select>
+  </label>
+  <main><span id="summary"></span><section id="ideas"></section><button id="more">View more results</button></main>
+  <script>
+  const select = document.getElementById("product");
+  const target = document.getElementById("ideas");
+  const more = document.getElementById("more");
+  const size = window.testSize || 4;
+  const step = window.testStep || 2;
+  function next() {
+    const start = target.children.length;
+    const end = Math.min(start + step, size);
+    for (let i = start; i < end; i++) {
+      const host = document.createElement("section");
+      const root = host.attachShadow({mode:"open"});
+      const id = "a0B" + String(select.selectedIndex * 100000 + i).padStart(12,"0") + "AAA";
+      root.innerHTML = `<h3><a href="/s/idea/${id}/sample">Test idea ${i}</a></h3>
+       <span>${select.value} - Accounts</span><p>This is the sample description for item ${i}.</p>
+       <span>Posted 3/12/2020 by Test Person</span><b>${i*10}</b><span>Points</span>
+       <span>${i%2?"Open":"Delivered"}</span><span>${i%2?"Submitted":"Partial"}</span>
+       <a href="/s/idea/${id}">Read more</a>`;
+      target.appendChild(host);
+    }
+    document.getElementById("summary").textContent = "Showing results 1-" + end + " of " + size;
+    more.hidden = end >= size;
+  }
+  select.onchange = () => { target.replaceChildren(); next(); };
+  more.onclick = () => { if (!window.stall) setTimeout(next,40); };
+  </script>
+</body></html>

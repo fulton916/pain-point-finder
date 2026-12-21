@@ -510,6 +510,8 @@ appstore:
 
 ideaexchange:
   csv_path: data/ideaexchange.csv
+  # Used only by an explicitly authorized "ppf.py ideas refresh".
+  categories: [Sales, Service]
   # Clearly labeled made-up rows used only to test the importer.
   sample_csv_path: data/ideaexchange.sample.csv
   # Search mode (issue #74): when ie comes from an --intent preset (demand), it is asked only if the question
