@@ -16,14 +16,15 @@ Optional columns from the Chrome extension's list exports (issue #102, extension
 Building, Submitted, Never, On Roadmap, Beta Testing). It goes into the body so it prints under the
 row; only the main `status` drives scoring.status_weights.
 
-Search mode (`ppf.py search --sources ie`) reads the CSV directly on every search (issue #47), together with
-the extension's exports in ideaexchange.exports_dir. A search never writes the CSV; --merge does.
+The full list is a SQLite file, ideaexchange.db_path (data/ideaexchange.db, idea_db.py, issue #119), kept on this
+PC only. Search mode (`ppf.py search --sources ie`, `ppf.py ideas search`) reads titles and texts from it on every
+search, or from the CSV above when there is no full list (a fresh clone), together with the extension's exports in
+ideaexchange.exports_dir. A search never writes an export into the list; --merge does.
 This importer writes data/raw/ideaexchange.jsonl for sweep mode, which `ppf.py sweep` runs for you.
 
 Run:            python import_ideaexchange.py
-Merge the extension's exports into the full list, ideaexchange.local_csv_path (data/ideaexchange_local.csv,
-kept on this PC only, never committed; the first merge starts it from data/ideaexchange.csv, the starter rows
-with real votes). Files are optional; default: exports_dir. Searches use the full list when it exists:
+Merge the extension's exports into the full list (the first merge starts it from data/ideaexchange.csv, the
+starter rows with real votes). Files are optional; default: exports_dir:
                 python import_ideaexchange.py --merge [export.csv ...]
 Test with the made-up sample (writes a separate file that is never ranked):
                 python import_ideaexchange.py --sample
@@ -36,10 +37,15 @@ import hashlib
 import json
 import os
 import re
+import shutil
+import sqlite3
 import sys
+from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
 
+import idea_db
 from common import (
     ROOT,
     load_config,
@@ -69,6 +75,7 @@ OPTIONAL_COLUMNS = ["substatus", "category", "votes_estimated"]
 TEXT_COLUMNS = ["text", "text_status"]
 OLD_EXPORT_COLUMNS = ["title", "url", "points", "status", "substatus", "posted_date", "category"]
 EXPORT_COLUMNS = OLD_EXPORT_COLUMNS + TEXT_COLUMNS
+LIST_COLUMNS = REQUIRED_COLUMNS + OPTIONAL_COLUMNS + TEXT_COLUMNS
 FULL, CUT_OFF = "full", "cut off"
 EXPORT_GLOB = "ideaexchange-export-*.csv"
 POOL_SIZE = "48,803"  # ideas on the site, counted 2026-12-17 (docs/sources.md)
@@ -83,10 +90,42 @@ PARTIAL = "Partial"
 
 
 def local_path(cfg: dict) -> Path | None:
-    """The full list kept on this PC only (ideaexchange.local_csv_path, gitignored; issue #102): every idea
-    --merge wrote in. None when it is not set. PPF_IE_LOCAL_CSV overrides it ("" = none: the tests)."""
-    rel = os.environ.get("PPF_IE_LOCAL_CSV", (cfg.get("ideaexchange") or {}).get("local_csv_path"))
+    """The full list kept on this PC only (gitignored; issue #102): every idea --merge wrote in. It is the database
+    ideaexchange.db_path (issue #119); a config without that key uses local_csv_path, and a name that does not end
+    in .db is read and written as a CSV. None when neither is set. PPF_IE_LOCAL_CSV overrides both ("" = none: the
+    tests)."""
+    ie = cfg.get("ideaexchange") or {}
+    rel = os.environ.get("PPF_IE_LOCAL_CSV", ie.get("db_path") or ie.get("local_csv_path"))
     return ROOT / rel if rel else None
+
+
+def move_old_list(cfg: dict) -> None:
+    """Once (issue #119): build the database from the CSV that held the full list before it, check that every row
+    came through unchanged, and put the CSV in the backup folder. Does nothing when the database exists, or when
+    there is no old CSV beside it."""
+    db, rel = local_path(cfg), (cfg.get("ideaexchange") or {}).get("local_csv_path")
+    if db is None or db.suffix != idea_db.SUFFIX or db.exists() or not rel:
+        return
+    old = ROOT / rel
+    if old.parent != db.parent or not old.exists():
+        return
+    try:
+        rows = read_rows(old)
+        idea_db.create(db, rows, LIST_COLUMNS)
+    except OSError:
+        if db.exists():  # another command moved the list a moment ago
+            return
+        raise
+    backup = review_dir(db) / "backup"
+    backup.mkdir(parents=True, exist_ok=True)
+    target = backup / f"{old.stem}-before-database-{datetime.now():%Y%m%d-%H%M%S}{old.suffix}"
+    shutil.copy2(old, target)
+    try:
+        old.unlink()
+    except OSError:
+        log.warning("ideaexchange: %s is open in another program. It is no longer used; delete it yourself.", old)
+    log.warning("ideaexchange: moved %s ideas from %s into %s. The old file is kept as %s", f"{len(rows):,}", old.name,
+                db.name, target)
 
 
 def searched_line(cfg: dict, count: int) -> str:
@@ -101,65 +140,108 @@ def searched_line(cfg: dict, count: int) -> str:
 
 
 def search(session, cfg: dict, query: str, since, **options) -> list[dict]:
-    """Local search over the hand-made CSV (cfg ideaexchange.csv_path, data/ideaexchange.csv): every query
-    word must appear in the title. No network.
+    """Local search over the saved ideas: every query word must be in the title or the text (issue #119). No
+    network, and read again on every search (issue #47), so an edit shows up on the next one.
 
-    The CSV is read on every search (issue #47), not the gitignored data/raw/ideaexchange.jsonl: that file
-    only existed after someone ran this importer, so `ie` was broken in every fresh clone or worktree. The
-    CSV holds 30 rows, so reading it costs nothing, and an edit to it shows up on the next search.
-
-    `since` is ignored (issue #31, option a): the CSV holds the posted date only, and an idea posted
+    `since` is ignored (issue #31, option a): the list holds the posted date only, and an idea posted
     in 2007 may still be gathering votes, so a date window would hide every row. The header says so
     through the `info` option (list[str]), the same hook collect_reddit.py uses.
 
-    A query word equal to the config `topic` (Salesforce) is skipped: every idea in the CSV is about
+    A query word equal to the config `topic` (Salesforce) is skipped: every saved idea is about
     the topic, and its titles never repeat the word, so "salesforce reports" means "reports" here."""
-    all_records, why = load(cfg)
+    words = search_words(cfg, query)
+    topic = str(cfg.get("topic") or "").strip().lower()
+    only_signs = not words and any(w != topic for w in query.lower().split())  # "???" asks for nothing, not for all
+
+    def ask(cfg):
+        with closing(open_saved(cfg)) as conn:
+            return idea_db.count(conn), [] if only_signs else idea_db.find(conn, words)
+
+    found, why = _reading(cfg, ask)
     if why:
         # Part of the answer is missing, so the header says so (`notes`, like a missing YouTube key)
         # and ppf.py does not cache the empty result.
         return _skip(options, why)
+    total, rows = found
+    records = to_records([{**r, "status": shown_status(r)} for r in rows], "saved ideas")
     if options.get("info") is not None:
-        options["info"].append(searched_line(cfg, len(all_records)))
-        options["info"].append(NOT_DATE_FILTERED)
-    for r in all_records:
-        if r["status"].lower() == "delivered" and f"sub-status: {PARTIAL.lower()}" in r["body"].lower():
-            r["status"] = PARTIAL
-    topic = str(cfg.get("topic") or "").strip().lower()
-    words = [w for w in query.lower().split() if w and w != topic]
-    if topic and len(words) < len(query.split()):
-        log.info("ideaexchange: skipped the topic word %r (every idea in the CSV is about it)", topic)
-    records = [r for r in all_records if all(w in (r.get("title") or "").lower() for w in words)]
-    estimated = sum(1 for r in records if ESTIMATED_NOTE in r["body"])
-    if estimated and options.get("info") is not None:
-        options["info"].append(f"IdeaExchange votes are estimated (points / 10) for {estimated} of {len(records)} ideas.")
-    log.info("ideaexchange %r: %d records (local CSV)", query, len(records))
+        info = options["info"]
+        info += [searched_line(cfg, total), NOT_DATE_FILTERED]
+        estimated = sum(1 for r in records if ESTIMATED_NOTE in r["body"])
+        if estimated:
+            info.append(f"IdeaExchange votes are estimated (points / 10) for {estimated} of {len(records)} ideas.")
+        in_text = sum(1 for r in rows if r["matched_in"] == idea_db.TEXT)
+        if in_text:
+            info.append(f"IdeaExchange: {in_text} of {len(rows)} ideas have a searched word only in their text, not in "
+                        f"the title. To read the texts: python ppf.py ideas search \"<words>\".")
+    log.info("ideaexchange %r: %d records (local list)", query, len(records))
     return records
 
 
-def load(cfg: dict) -> tuple[list[dict], str]:
-    """Every valid record of the CSV and "", or [] and the sentence saying why the source is skipped
-    (missing file, missing column, unreadable file). Used by search and by `ppf.py doctor`."""
-    rel = (cfg.get("ideaexchange") or {}).get("csv_path") or "data/ideaexchange.csv"
-    path = ROOT / rel  # an absolute csv_path (tests) replaces ROOT
+def search_words(cfg: dict, query: str) -> list[str]:
+    """The question's words without the config `topic` word and without lone signs such as "&"."""
+    topic = str(cfg.get("topic") or "").strip().lower()
+    words = [w for w in query.lower().split() if w != topic]
+    if topic and len(words) < len(query.split()):
+        log.info("ideaexchange: skipped the topic word %r (every saved idea is about it)", topic)
+    return [w for w in words if any(c.isalnum() for c in w)]
+
+
+def shown_status(row: dict) -> str:
+    status = row.get("status") or ""
+    partial = status.lower() == "delivered" and (row.get("substatus") or "").lower() == PARTIAL.lower()
+    return PARTIAL if partial else status
+
+
+def saved_rows(cfg: dict) -> list[dict]:
+    """Every saved idea, new exports included. Raises ValueError, OSError, csv.Error or sqlite3.Error."""
+    path = _list_file(cfg)
+    rows = read_rows(path)
+    for export in export_files(cfg):
+        try:
+            rows = merge_rows(rows, read_export(export))[0]
+        except (ValueError, OSError, csv.Error) as e:
+            log.warning("ideaexchange: export %s left out (%s)", export.name, e)
+    return rows
+
+
+def open_saved(cfg: dict) -> sqlite3.Connection:
+    """The same ideas, ready for idea_db.find. The file itself when nothing has to be added to it."""
+    path = _list_file(cfg)
+    if path.suffix == idea_db.SUFFIX and not export_files(cfg):
+        return idea_db.connect(path)
+    return idea_db.memory(saved_rows(cfg), LIST_COLUMNS)
+
+
+def _list_file(cfg: dict) -> Path:
+    """The full list when it exists, else the committed starter rows."""
+    move_old_list(cfg)
     local = local_path(cfg)
     if local is not None and local.exists():
-        path, rel = local, local.name  # the full list replaces the committed starter rows
+        return local
+    rel = (cfg.get("ideaexchange") or {}).get("csv_path") or "data/ideaexchange.csv"
+    path = ROOT / rel  # an absolute csv_path (tests) replaces ROOT
     if not path.exists():
-        return [], not_found(rel)
+        raise ValueError(NOT_FOUND.format(rel))
+    return path
+
+
+def _reading(cfg: dict, read):
+    """(read(cfg), ""), or (None, the sentence saying why the source is skipped): a missing file, a missing column,
+    an unreadable file. The other sources still answer."""
     try:
-        rows = read_rows(path)
-        for export in export_files(cfg):
-            try:
-                rows = merge_rows(rows, read_export(export))[0]
-            except (ValueError, OSError, csv.Error) as e:
-                log.warning("ideaexchange: export %s left out (%s)", export.name, e)
-        return to_records(rows, path.name), ""
-    except ValueError as e:  # a required column is missing
-        return [], f"ideaexchange skipped: {e}"
-    except (OSError, csv.Error) as e:
-        # A hand-edited file: open in Excel (locked on Windows) or damaged. The other sources still answer.
-        return [], f"ideaexchange skipped: could not read {rel} ({type(e).__name__}: {e})."
+        return read(cfg), ""
+    except ValueError as e:
+        return None, f"ideaexchange skipped: {e}"
+    except (OSError, csv.Error, sqlite3.Error) as e:
+        # Open in Excel (locked on Windows) or damaged.
+        return None, f"ideaexchange skipped: could not read the saved ideas ({type(e).__name__}: {e})."
+
+
+def load(cfg: dict) -> tuple[list[dict], str]:
+    """Every valid saved idea as a record and "", or [] and the sentence saying why the source is skipped."""
+    rows, why = _reading(cfg, saved_rows)
+    return ([], why) if why else (to_records(rows, "saved ideas"), "")
 
 
 def add_topic_note(cfg: dict, query: str, matches: int) -> str:
@@ -169,17 +251,21 @@ def add_topic_note(cfg: dict, query: str, matches: int) -> str:
         return ""
     topic = str(cfg.get("topic") or "").strip().lower()
     words = " ".join(w for w in query.split() if w.lower() != topic)
-    records, why = load(cfg)
+    def total(cfg):
+        with closing(open_saved(cfg)) as conn:
+            return idea_db.count(conn)
+
+    saved, why = _reading(cfg, total)
     if why or not words:
         return ""
     link = f"https://ideas.salesforce.com/s/search#q={quote(words, safe='')}&t=All&sort=relevancy"
-    return (f"ideaexchange: {matches} {'match' if matches == 1 else 'matches'} in {len(records)} saved ideas "
+    return (f"ideaexchange: {matches} {'match' if matches == 1 else 'matches'} in {saved} saved ideas "
             f"(of about {POOL_SIZE}). To add this topic, open {link} in your browser, click Export in the "
             f"IdeaExchange extension, and search again.")
 
 
 def review_dir(local: Path) -> Path:
-    """Private state for the matching full list. Never use the committed starter CSV as a target."""
+    """Private state kept beside the full list. Never use the committed starter CSV as a target."""
     return local.parent / "ideaexchange"
 
 
@@ -290,8 +376,8 @@ def merge_rows(rows: list[dict], exported: list[dict]) -> tuple[list[dict], int,
 
 
 def merge_exports(csv_path: Path, files: list[Path]) -> int:
-    """`--merge`: write the exports into the CSV, most points first. Every file is read before anything is
-    written, and the CSV is replaced in one step, so a bad file leaves it as it was."""
+    """`--merge`: write the exports into the list, most points first. Every file is read before anything is
+    written, and the list is replaced in one step, so a bad file leaves it as it was."""
     rows = read_rows(csv_path) if csv_path.exists() else []
     for path in files:
         try:
@@ -305,19 +391,26 @@ def merge_exports(csv_path: Path, files: list[Path]) -> int:
     return len(rows)
 
 
-def save_rows(csv_path: Path, rows: list[dict]) -> None:
+def save_rows(path: Path, rows: list[dict]) -> None:
+    """Replace the list with `rows`, most points first, in one step."""
     rows.sort(key=lambda r: (-(to_int(r.get("points", "")) or 0), r.get("url", "")))
-    tmp = csv_path.with_name(csv_path.name + ".tmp")
+    if path.suffix == idea_db.SUFFIX:
+        idea_db.write(path, rows, LIST_COLUMNS)
+        return
+    tmp = path.with_name(path.name + ".tmp")
     with open(tmp, "w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, REQUIRED_COLUMNS + OPTIONAL_COLUMNS + TEXT_COLUMNS, restval="", extrasaction="ignore", lineterminator="\n")
+        w = csv.DictWriter(f, LIST_COLUMNS, restval="", extrasaction="ignore", lineterminator="\n")
         w.writeheader()
         w.writerows(rows)
-    os.replace(tmp, csv_path)
+    os.replace(tmp, path)
+
+
+NOT_FOUND = "{} not found; make it by hand (see README)."
 
 
 def not_found(rel: str) -> str:
     """The header sentence when the CSV is missing: search skips the source, and `ppf.py doctor` prints it."""
-    return f"ideaexchange skipped: {rel} not found; make it by hand (see README)."
+    return "ideaexchange skipped: " + NOT_FOUND.format(rel)
 
 
 def _skip(options: dict, why: str) -> list[dict]:
@@ -354,6 +447,10 @@ def row_to_record(row: dict[str, str], fetched_at: str, line_no: int) -> dict:
     if substatus:
         # Shown under the row (ppf.py prints the body as the snippet); the weight comes from `status` only.
         body = f"{body}; sub-status: {substatus}" if body else f"sub-status: {substatus}"
+    if row.get("text"):
+        # Early in the body, because ppf.py prints its first 160 characters (search.snippet_chars).
+        text = f"text: {row.get('text_status') or 'not known if full'}"
+        body = f"{body}; {text}" if body else text
     category = (row.get("category") or "").strip()
     if category:
         body = f"{body}; category: {category}" if body else f"category: {category}"
@@ -380,13 +477,15 @@ def read_csv(csv_path: Path) -> list[dict]:
     return to_records(read_rows(csv_path), csv_path.name)
 
 
-def read_rows(csv_path: Path) -> list[dict]:
-    """The CSV's rows as they are written. Raises ValueError when a required column is missing."""
-    with open(csv_path, encoding="utf-8-sig", newline="") as f:
+def read_rows(path: Path) -> list[dict]:
+    """The list's rows as they are written. Raises ValueError when a required column is missing."""
+    if path.suffix == idea_db.SUFFIX:
+        return idea_db.read(path)
+    with open(path, encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
         missing = [c for c in REQUIRED_COLUMNS if c not in (reader.fieldnames or [])]
         if missing:
-            raise ValueError(f"{csv_path.name} is missing columns: {missing}. Expected: {REQUIRED_COLUMNS}")
+            raise ValueError(f"{path.name} is missing columns: {missing}. Expected: {REQUIRED_COLUMNS}")
         return list(reader)
 
 
@@ -429,11 +528,16 @@ def main(argv: list[str]) -> int:
         if not files:
             print(f"No new {EXPORT_GLOB} in {ie.get('exports_dir')}.")
             return 1
+        move_old_list(cfg)
         target = local_path(cfg) or ROOT / ie["csv_path"]
         if not target.exists() and target != ROOT / ie["csv_path"]:
             # First merge: start from the committed starter rows, so their real vote counts are kept.
-            target.write_bytes((ROOT / ie["csv_path"]).read_bytes())
-        merge_exports(target, files)
+            save_rows(target, read_rows(ROOT / ie["csv_path"]))
+        try:
+            merge_exports(target, files)
+        except sqlite3.Error as e:
+            raise SystemExit(f"Could not read or write {target} ({e}). Nothing was changed. If it says the file is not a "
+                             f"database or is malformed, restore your own copy of it, or move it away and merge again.")
         return 0
     if "--sample" in argv:
         log.warning("SAMPLE MODE: importing made-up rows to a file that merge_and_score.py never reads")

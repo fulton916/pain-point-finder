@@ -3,6 +3,7 @@
 
 """Tests for `ppf.py doctor` (issue #59). Every request goes to a fake session; no network."""
 
+import os
 import io
 import json
 import threading
@@ -12,6 +13,8 @@ from unittest import mock
 
 import requests
 
+os.environ["PPF_IE_EXPORTS_DIR"] = ""  # never read the real exports on this machine (issue #102)
+os.environ["PPF_IE_LOCAL_CSV"] = ""  # nor read or move the full list kept on this machine (issue #119)
 import collect_bluesky
 import collect_gh
 import collect_gh_discussions

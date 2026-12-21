@@ -117,7 +117,7 @@ class DoctorAcceptanceBase(unittest.TestCase):
         def fake_get(session_self, url, *a, **kw):
             return net.get(session_self, url, *a, **kw)
 
-        with mock.patch.dict("os.environ", KEYS if env is None else env, clear=True), \
+        with mock.patch.dict("os.environ", {**(KEYS if env is None else env), "PPF_IE_EXPORTS_DIR": "", "PPF_IE_LOCAL_CSV": ""}, clear=True), \
              mock.patch.object(requests.Session, "get", fake_get), \
              mock.patch.object(ppf, "Store", side_effect=no_store), \
              mock.patch.object(store, "Store", side_effect=no_store), \
