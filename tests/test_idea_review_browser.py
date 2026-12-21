@@ -182,6 +182,17 @@ class OfflineChrome(unittest.TestCase):
                 patch.object(browser, "filter_options", return_value={"Sales": None}):
             self.assertEqual(browser.pull(self.page, self.directory, ["Sales"]), data)
 
+    def test_a_filter_with_no_ideas_is_read_as_empty(self):
+        self.html = self.html.replace("<main>", "<main><p>We did not find any matches. Please try adjusting your keywords.</p>"
+                                      ).replace("select.onchange =", "more.hidden = true; select.onchange = () => {}; const unused =")
+        self.assertEqual(browser.read_part(self.page, "Sales", self.directory / "none", "sales|leads"), ({}, True))
+
+    def test_ideas_that_arrive_after_a_no_match_message_are_read(self):
+        self.html = self.html.replace("<main>", "<main><p id='none'>We did not find any matches.</p>").replace(
+            "select.onchange = () => { target.replaceChildren(); next(); }",
+            "select.onchange = () => setTimeout(() => { none.remove(); next(); }, 500)")
+        self.assertEqual(len(browser.pull(self.page, self.directory, ["Sales"])["Sales"]), 4)
+
     def test_over_5000_cards(self):
         self.html = self.html.replace("const size", "window.testSize=5001; window.testStep=5000; const size")
         with patch.object(browser, "TIMEOUT", 60):

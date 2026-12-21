@@ -171,7 +171,7 @@ READ = r"""() => {
   const {rows, pageText} = ideaExport.extractPage(document, true);
   return {rows, more: Boolean(ideaExport.showMoreButton(document)),
     shown: number(count?.[1]), total: number(count?.[2]),
-    empty: /no (?:matching )?(?:ideas|results) (?:were )?found/i.test(body),
+    empty: /no (?:matching )?(?:ideas|results) (?:were )?found|did not find any matches/i.test(pageText),
     blocked: /too many requests|try again later/i.test(pageText),
     capped: /showing (?:only |the )?first |result limit reached/i.test(pageText)};
 }"""
@@ -199,7 +199,10 @@ def batch(page, category, previous, accepted=frozenset()):
             if state["capped"] and previous and len(rows) <= previous:
                 return state
             if not rows and state["empty"] and not previous:
-                return state
+                if seen != "empty":  # it must hold, in case the page says so before its ideas arrive
+                    seen, since = "empty", time.monotonic()
+                elif time.monotonic() - since >= SETTLE:
+                    return state
             if (rows and len(rows) > previous and state["shown"] in (None, len(rows))
                     and all(r["category"].partition(" - ")[0].casefold() == category.casefold()
                             for r in rows if r["category"])):
@@ -264,7 +267,7 @@ def collect(page, name, path, part=""):
                     raise Incomplete("The list changed during resume. Use --restart to take a new snapshot.")
                 write_json(path, {"done": True, "rows": rows})
                 if gaps:
-                    print(f"{name}: {len(gaps)} of {len(rows):,} ideas have no category, status or points on the page. "
+                    print(f"{name}{part}: {len(gaps)} of {len(rows):,} ideas have no category, status or points on the page. "
                           "Saved with that field empty: " + ", ".join(sorted(gaps)))
                 return rows
         page.wait_for_timeout(DELAY * 1000)
