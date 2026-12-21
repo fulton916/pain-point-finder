@@ -191,6 +191,24 @@ class Review(unittest.TestCase):
         self.assertIsNone(excel.day("2012-02-31"))
         self.assertEqual(excel.day("2012-02-29T10:00:00-05:00").day, 29)
 
+    def test_the_full_text_stays_in_the_list_and_out_of_the_history(self):
+        """Issue #118. A text added later is not a change, so it must not reset an idea's comparison."""
+        self.refresh({"Sales": [card(1, 90), card(3)]})
+        rows = ie.read_rows(self.local)
+        for row in rows:
+            row["text"], row["text_status"] = "word " * 100 + "end", "full"
+        ie.save_rows(self.local, rows)
+        state = self.refresh()
+        idea = state["ideas"][key(1)]
+        self.assertEqual((idea["prior_points"], idea["seen"], state["ideas"][key(3)]["new"]), ("50", False, True))
+        self.assertEqual(len(idea["snippet"]), 203)
+        self.assertNotIn("text", idea)
+        self.assertEqual(self.refresh(), state, "a rebuild without new data made another snapshot")
+        self.refresh({"Sales": [card(1, 95), card(3)]})  # the list's own short text comes back
+        saved = {ie.idea_key(r["url"]): r for r in ie.read_rows(self.local)}
+        self.assertTrue(saved[key(2)]["text"].endswith("end"))
+        self.assertEqual((saved[key(1)]["points"], saved[key(1)]["votes"]), ("95", "12"))
+
     def test_repeated_download_with_new_timestamp_does_not_erase_changes(self):
         self.refresh()
         self.export(card(3))

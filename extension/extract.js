@@ -5,9 +5,11 @@
 // Asked for more ideas than the page shows, it clicks the page's own "View more results" button, one click every
 // SHOW_MORE_DELAY_MS, until the list holds that many (Sean's decision, 2026-12-20). It never opens an idea or
 // calls the site's search itself, and it stops at once on Stop. A value it can't read stays empty.
+// On an open idea page, saveIdea() saves that one idea with its full text (issue #118): the list shows only the
+// first 200 characters. Poster names, Salesforce's update and comments are never read into the file.
 // `var`, not `const`: a second click runs this file again in the same page.
 var ideaExport = (() => {
-  const COLUMNS = ["title", "url", "points", "status", "substatus", "posted_date", "category"];
+  const COLUMNS = ["title", "url", "points", "status", "substatus", "posted_date", "category", "text", "text_status"];
   const STATUSES = ["Open", "In Development", "Delivered", "Archived"];
   const SUBSTATUSES = ["Partial", "Not Planned", "Complete", "Building", "Submitted", "Never", "On Roadmap", "Beta Testing",
     "More Information Required", "Merged", "Low Activity", "Bug or Support Issue", "Retired Product or Feature"];
@@ -84,8 +86,8 @@ var ideaExport = (() => {
     return out;
   }
 
-  // The desktop review also keeps the short description shown on the list. Never use author metadata
-  // or an arbitrary piece of the card as a substitute. The widget's seven CSV columns stay unchanged.
+  // The start of the idea's text, as the list shows it. Never use author metadata or an arbitrary piece of
+  // the card as a substitute.
   function snippetOf(card, row) {
     let snippet = "", fallback = "";
     walk(card, (node) => {
@@ -101,7 +103,12 @@ var ideaExport = (() => {
     return snippet || fallback;
   }
 
-  function extractPage(doc, withSnippets = false) {
+  // The list cuts long text at 200 characters and adds "..." (checked 2026-12-21). A short text whose author
+  // ended it with "..." looks the same, so it is marked cut off too: never call a cut text full.
+  const textStatus = (text) => (!text ? "" : /(\.\.\.|\u2026)$/.test(text) ? "cut off" : "full");
+
+  // `withPageText` adds the page's own words, for the browser refresh.
+  function extractPage(doc, withPageText = false) {
     const links = new Map(); // idea id -> its links
     const idsUnder = new Map(); // element -> the idea ids inside it
     walk(doc.body, (n) => {
@@ -129,15 +136,13 @@ var ideaExport = (() => {
         if (links.size === 1 && row.points && row.status && row.posted_date) break;
       }
       if (!title || !row || !(row.points || row.status)) { skipped += 1; continue; } // a link outside the list
-      if (withSnippets) { row.snippet = snippetOf(card, row); cards.push(card); }
+      cards.push(card);
+      row.text = snippetOf(card, row);
+      row.text_status = textStatus(row.text);
       rows.push({ ...row, url: `https://ideas.salesforce.com/s/idea/${id}` });
     }
-    const missing = {};
-    for (const c of COLUMNS) {
-      const n = rows.filter((r) => !r[c]).length;
-      if (n) missing[c] = n;
-    }
-    if (!withSnippets) return { rows, skipped, missing };
+    const missing = missingFrom(rows);
+    if (!withPageText) return { rows, skipped, missing };
     // The page's own visible words, without the ideas: an idea may itself say "try again later".
     const cardSet = new Set(cards);
     const outside = [];
@@ -147,6 +152,60 @@ var ideaExport = (() => {
       outside.push(n.data);
     });
     return { rows, skipped, missing, pageText: clean(outside.join(" ")) };
+  }
+
+  // How many rows lack each value, for the popup's "Left empty" line.
+  function missingFrom(rows) {
+    const missing = {};
+    for (const c of COLUMNS) {
+      const n = c === "text_status" ? 0 : rows.filter((r) => !r[c]).length;
+      if (n) missing[c] = n;
+    }
+    return missing;
+  }
+
+  // Text with its line breaks: a new line at each <br>, paragraph, list item or other block.
+  function fullText(node) {
+    const BLOCK = /^(p|div|li|ul|ol|h[1-6]|tr|table|blockquote|pre)$/;
+    const read = (n) => {
+      if (hidden(n)) return "";
+      if (n.nodeType === 3) return n.data.replace(/\s+/g, " ");
+      if (n.localName === "br") return "\n";
+      const inside = childrenOf(n).map(read).join("");
+      return BLOCK.test(n.localName || "") ? `\n${inside}\n` : inside;
+    };
+    return read(node).split("\n").map(clean).filter(Boolean).join("\n");
+  }
+
+  // The idea on an open idea page, or null when it is not shown yet. Each value comes from its own named box
+  // (class names read from the real page, 2026-12-21), so comments and Salesforce's update can't get in.
+  function readIdea(doc, address) {
+    const id = (address.match(IDEA_LINK) || [])[1];
+    const first = (selector, root) => {
+      let found = null;
+      walk(root, (n) => { if (!found && n.nodeType === 1 && n.matches(selector)) found = n; });
+      return found;
+    };
+    const say = (selector, root = doc.body) => {
+      const n = first(selector, root);
+      return n ? clean(textsOf(n).join(" ")) : "";
+    };
+    const heading = first(".idx-record-detail-title", doc.body);
+    const body = heading && first(".idx-record-detail-body", heading.parentNode);
+    const title = heading ? clean(textsOf(heading).join(" ")) : "";
+    if (!id || !title || !body) return null;
+    const category = first(".cloud-and-category-text", heading.parentNode); // "Sales", "/", "Accounts & Contacts"
+    const points = say(".idx-points").match(/^(\d{1,3}(?:,\d{3})+|\d+)( points?)?$/i);
+    const text = fullText(body);
+    return {
+      title, url: `https://ideas.salesforce.com/s/idea/${id}`,
+      points: points ? points[1].replace(/,/g, "") : "",
+      status: known(STATUSES, say(".status-container .primary")),
+      substatus: known(SUBSTATUSES, say(".status-container .secondary")),
+      posted_date: parseDate(say(".posted-date")),
+      category: category ? textsOf(category).filter((t) => t !== "/").join(" - ") : "",
+      text, text_status: text ? "full" : "",
+    };
   }
 
   function toCsv(rows) {
@@ -215,9 +274,7 @@ var ideaExport = (() => {
       if (!rows.length) { job.done = "none"; return job; }
       job.file = `ideaexchange-export-${stamp(new Date())}.csv`;
       download(doc, job.file, toCsv(rows));
-      const missing = {};
-      for (const c of COLUMNS) { const n = rows.filter((r) => !r[c]).length; if (n) missing[c] = n; }
-      Object.assign(job, { rows: rows.length, missing, first: rows[0].title, done: job.done || "saved" });
+      Object.assign(job, { rows: rows.length, missing: missingFrom(rows), first: rows[0].title, done: job.done || "saved" });
       return job;
     } catch (e) {
       job.done = `error: ${e.message}`;
@@ -227,9 +284,18 @@ var ideaExport = (() => {
     }
   }
 
-  return { COLUMNS, parseDate, parseRow, extractPage, showMoreButton, toCsv, run, job };
+  // Saves the open idea. The name matches the list exports, so the import finds the file.
+  function saveIdea(doc, address) {
+    const row = readIdea(doc, address);
+    if (!row) return null;
+    const file = `ideaexchange-export-${stamp(new Date())}.csv`;
+    download(doc, file, toCsv([row]));
+    return { file, title: row.title, characters: [...row.text].length, missing: missingFrom([row]) };
+  }
+
+  return { COLUMNS, parseDate, parseRow, extractPage, readIdea, showMoreButton, toCsv, run, saveIdea, job };
 })();
 
 if (typeof module !== "undefined") module.exports = ideaExport;
-// popup.js calls ideaExport.run() and reads ideaExport.job; loading the file does nothing else.
+// popup.js calls ideaExport.run() or saveIdea() and reads ideaExport.job; loading the file does nothing else.
 undefined;

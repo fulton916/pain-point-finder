@@ -81,6 +81,29 @@ class MergeTests(Folder):
         self.assertEqual((rows["2"]["votes"], rows["2"]["votes_estimated"], rows["2"]["comments"]), ("98", "yes", ""))
         self.assertIn("2 of about 48,803 ideas", out)
 
+    def text_of(self, *texts):
+        """The text and its status after merging one export per (text, status), oldest first."""
+        files = [self.export(str(i), export_row(2, "New") + list(t)) for i, t in enumerate(texts)]
+        row = self.merge(*files)[0]["2"]
+        return row["text"], row["text_status"]
+
+    def test_the_text_is_kept_and_a_cut_off_one_never_replaces_a_full_one(self):
+        cut, longer, full = ("The start...", "cut off"), ("The new start...", "cut off"), ("The start\nand the end", "full")
+        self.assertEqual(self.text_of(cut), cut)
+        self.assertEqual(self.text_of(cut, longer), longer)
+        self.assertEqual(self.text_of(cut, full), full)
+        self.assertEqual(self.text_of(full, cut), full)
+        self.assertEqual(self.text_of(full, ("", "")), full)
+        self.assertEqual(self.text_of(full, ("The start and the end", "full")), full, "lost its line breaks")
+        self.assertEqual(self.text_of(full, ("Rewritten", "full")), ("Rewritten", "full"))
+
+    def test_an_export_made_before_the_text_columns_still_imports_and_keeps_the_text(self):
+        self.text_of(("All of it", "full"))
+        old = self.write(self.dir / "ideaexchange-export-9.csv", ie.OLD_EXPORT_COLUMNS, [export_row(2, "New", "990"), export_row(3, "Newer")])
+        rows, _ = self.merge(old)
+        self.assertEqual((rows["2"]["points"], rows["2"]["text"], rows["2"]["text_status"]), ("990", "All of it", "full"))
+        self.assertEqual((rows["3"]["text"], rows["3"]["text_status"]), ("", ""))
+
     def test_merging_twice_changes_nothing(self):
         f = self.export("1", export_row(2, "New"))
         self.merge(f)
@@ -268,6 +291,8 @@ class ExtensionTests(unittest.TestCase):
             rows = ie.read_export(Path(got["shown"]["path"]))
             seven = ie.read_export(Path(got["seven"]["path"]))
             all_twenty = ie.read_export(Path(got["tooMany"]["path"]))
+            idea_csv = Path(got["idea"]["path"]).read_text(encoding="utf-8-sig")
+            idea = ie.read_export(Path(got["idea"]["path"]))
         self.assertEqual([(r["url"][-4], r["points"], r["status"], r["substatus"], r["posted_date"], r["category"]) for r in rows], [
             ("1", "125570", "Delivered", "Partial", "2006-11-16", "Platform - Lists"),
             ("2", "980", "In Development", "Building", "2015-03-05", "Sales - Teapots"),
@@ -276,6 +301,22 @@ class ExtensionTests(unittest.TestCase):
             ("5", "0", "Open", "Not Planned", "2020-02-02", "")])
         self.assertEqual(rows[0]["title"], 'Made-up: sort the sock drawer, "by color"')
         self.assertEqual(rows[1]["title"], "=Made-up title that starts like a formula")
+        self.assertEqual([r["text_status"] for r in rows], ["full", "full", "cut off", "full", "full"])
+        self.assertTrue(rows[0]["text"].startswith("I have 12 points to make"))
+        self.assertTrue(rows[2]["text"].startswith("-- cut") and rows[2]["text"].endswith("..."), "the text or its first sign was lost")
+        # An idea page (issue #118): one click saves that idea with its full text, and nothing people wrote under it.
+        self.assertEqual(got["ideaPopup"], {"want": False, "button": "Save this idea"})
+        self.assertEqual(idea, [{
+            "title": "Made-up: sort the sock drawer", "url": BASE + "a0BMADEUP000001AAA", "points": "64360",
+            "status": "Delivered", "substatus": "Complete", "posted_date": "2007-01-24", "category": "Sales - Socks & Drawers",
+            "text": "- Today every sock is on its own.\nSorting takes, by hand, an hour.\n"
+                    + "Please add a sort button. " * 11 + "Please add a sort button.\nby color\nby size", "text_status": "full"}])
+        for private in ("Person", "I want this", "Not planned this year"):
+            self.assertNotIn(private, idea_csv)
+        self.assertRegex(got["idea"]["name"], r"^ideaexchange-export-\d{4}-\d\d-\d\d-\d{6}\.csv$")
+        self.assertTrue(got["idea"]["pageUnchanged"] and got["idea"]["address"])
+        self.assertIn("Full text: ", got["idea"]["message"])
+        self.assertIn("not shown yet", got["ideaNotShown"])
         self.assertRegex(got["shown"]["name"], r"^ideaexchange-export-\d{4}-\d\d-\d\d-\d{6}\.csv$")
         self.assertTrue(got["pageUnchanged"], "an export of the ideas shown changed the page")
         # A number: "Show more" is clicked until the list holds it, then exactly that many are saved, in page order.

@@ -69,7 +69,7 @@ collect_reddit.py        Reddit via the Arctic Shift archive: sweep collector an
 collect_bluesky.py       Bluesky via the public AppView API: sweep collector and search(); no key
 collect_youtube.py       YouTube comments via YouTube Data API v3: sweep collector and search(); --check-key tests the key
 collect_appstore.py      App Store customer reviews via the iTunes Search API and review feed: sweep collector and search(); no key
-extension/               Chrome extension (issue #102): Sean exports an open IdeaExchange list page to CSV
+extension/               Chrome extension (issue #102): Sean exports an open IdeaExchange list page, or one open idea, to CSV
 import_ideaexchange.py   Local IdeaExchange search and CSV merge
 idea_review.py           python ppf.py ideas review builds private Excel history offline (idea_workbook.py); `ideas refresh` pulls live (collect_ideaexchange.py) (#110)
 merge_and_score.py       dedupe, normalize, weight, label
@@ -97,7 +97,7 @@ A search source is a module with `SOURCE`, `KIND` (one of `common.KINDS`, issue 
 
 ## IdeaExchange CSV columns
 
-`title, url, points, votes, status, posted_date, comments, substatus, category, votes_estimated` (the last three optional; `votes_estimated` is `yes` when votes is points / 10, from a list export, issue #102)
+`title, url, points, votes, status, posted_date, comments, substatus, category, votes_estimated, text, text_status` (the last five optional; `text_status` is `full` or `cut off`, issue #118; `votes_estimated` is `yes` when votes is points / 10, from a list export, issue #102)
 
 Use `votes` as the score. The estimate uses 1 vote = 10 points. `status` controls weighting. Show `substatus` in the body. Search treats Delivered with substatus Partial as Partial.
 
