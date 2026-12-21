@@ -428,7 +428,7 @@ Put the words in one pair of quotes. An idea matches when every word is in its t
 
 You can leave the words out when you give a filter. A name you type in part works too, and a name that fits nothing prints the ones you can choose from.
 
-Each idea says **Full text**, **Text cut off by the site's list** (the site's list page shows only the first 200 characters) or **No text saved**. To get the rest of a cut-off text, save the idea from its own page (see "Add ideas with the Chrome extension").
+Each idea says **Full text**, **Text cut off by the site's list** (the site's list page shows only the first 200 characters) or **No text saved**. To get the rest, pull its category (see [Pull one category with the full text](#pull-one-category-with-the-full-text)) or save one idea from its own page (see "Add ideas with the Chrome extension").
 
 **Where the ideas are.** The full list is one SQLite file, `data/ideaexchange.db`, on this PC only. Until issue #119 it was `data/ideaexchange_local.csv`. The first command that needs the list builds the database from that file, checks that every row is the same, and moves the old file to `data/ideaexchange/backup/`. You do nothing.
 
@@ -452,7 +452,7 @@ Keep `data/ideaexchange.db` and the entire `data/ideaexchange/` folder together.
 
 #### Optional browser refresh
 
-The `categories` and `refresh` commands open Chrome immediately. The default `ideas` command and `ideas review` stay offline. [Section 3 of Salesforce's Program Agreement](https://www.salesforce.com/company/legal/program-agreement/) restricts automated collection and systematic storage. Sean decided on 2026-12-20 to run live pulls anyway.
+The `categories`, `refresh` and `pull` commands open Chrome immediately. The default `ideas` command and `ideas review` stay offline. [Section 3 of Salesforce's Program Agreement](https://www.salesforce.com/company/legal/program-agreement/) restricts automated collection and systematic storage. Sean decided on 2026-12-20 to run live pulls anyway.
 
 The browser workflow uses installed Google Chrome and Playwright. It has been tested against simulated pages and one live category (AgentExchange, 174 ideas, 2026-12-20). Install the optional dependency once. The second command lists product categories without changing the local list or workbook.
 
@@ -474,6 +474,24 @@ The command opens a separate Chrome session, follows the visible product filter 
 The site shows only about 2,000 ideas per list. When a category is longer, the command reads its sub-categories one by one, and reads a long sub-category from both ends (most points first, then fewest). A category it still can't read in full is saved and marked **Partial** in the output and in the Overview's Coverage column. A pull of a big category can take an hour or more.
 
 If interrupted, rerun the same command within 24 hours. Completed categories are reused. After that the pull starts over, so old points are never saved as today's. A partially loaded list must replay its page clicks to reach the saved IDs because the site has no supported resume link. Use `--restart` to discard the pending selection and begin another pull. An uncertain end, timeout or changed list reports incomplete coverage and leaves the previous review available. See [the collection notes](docs/sources.md#ideaexchange-review-and-browser-collection-110).
+
+#### Pull one category with the full text
+
+Tell Claude "pull Slack", or type it yourself. Save and close the workbook first.
+
+```powershell
+.\.venv\Scripts\python.exe ppf.py ideas status
+.\.venv\Scripts\python.exe ppf.py ideas status Service
+.\.venv\Scripts\python.exe ppf.py ideas pull Slack
+.\.venv\Scripts\python.exe ppf.py ideas pull "Service - Knowledge" --hours 2
+```
+
+- `status` works offline. For each category it shows the ideas saved, how many have their full text and how many are left. With a category name it lists the sub-categories.
+- `pull` takes one category or one sub-category. It reads the list as `refresh` does, then opens each idea whose text is missing or cut off, most points first, and saves the full text. It waits at least 3 seconds before each page. It saves no names and no comments.
+- Every text is saved at once. After a stop, run the same command again: finished ideas are not opened again, and a list read in the last 24 hours is not read again. `--restart` reads the list again.
+- `--hours 2` ends the run after about two hours. Without it the run goes on until the category is done.
+- If Chrome hangs or closes, the command restarts it and goes on. It gives up after 3 tries in a row without progress. If the site refuses or says there are too many requests, it stops at once and tries nothing again. Wait before you run it again.
+- The last lines say what is saved, what is left and why the run stopped. Ideas the site no longer shows are listed there and stay under "left".
 
 The Excel tests run with the normal suite. To run the optional offline browser tests, use the following in a PowerShell session with the browser dependency installed. The tests serve simulated pages, block external requests and use temporary workbooks.
 

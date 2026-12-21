@@ -405,6 +405,21 @@ def save_rows(path: Path, rows: list[dict]) -> None:
     os.replace(tmp, path)
 
 
+def save_idea(path: Path, url: str, card: dict) -> None:
+    """Put what one idea's own page says into the list, at once. An idea whose page holds no text counts as full:
+    there is nothing more to read. The page's category is used only when the list has none."""
+    def edit(row):
+        row = merge_rows([row], [{**card, "category": "" if row.get("category") else card["category"]}])[0][0]
+        if not card["text"] and not row.get("text"):
+            row["text_status"] = FULL
+        return row
+
+    if path.suffix == idea_db.SUFFIX:
+        idea_db.change(path, url, edit)
+    else:
+        save_rows(path, [edit(r) if r["url"] == url else r for r in read_rows(path)])
+
+
 NOT_FOUND = "{} not found; make it by hand (see README)."
 
 

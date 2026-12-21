@@ -199,3 +199,94 @@ class OfflineChrome(unittest.TestCase):
             rows = browser.pull(self.page, self.directory, ["Sales"])["Sales"]
         self.assertEqual(len(rows), 5001)
         self.assertEqual(rows[-1]["points"], "50000")
+
+    def test_a_sub_category_alone_is_found_through_the_address(self):
+        script = """
+          const q = () => new URLSearchParams(location.hash.slice(1)).get("categories");
+          select.onchange = () => { location.hash = "t=All&categories=sales%7Caccounts-contacts%2Csales%7Cleads"; next(); };
+          if (q()) { select.selectedIndex = 1; next(); }
+        """
+        self.html = self.html.replace("  </script>", script + "</script>").replace("- Accounts<", "- Accounts & Contacts<")
+        data = browser.pull(self.page, self.directory, ["sales - Accounts and Contacts"])
+        self.assertEqual({k: len(v) for k, v in data.items()}, {"Sales - Accounts and Contacts": 4})
+        with patch.object(browser, "choose", side_effect=AssertionError("read a finished list again")):
+            self.assertEqual(browser.pull(self.page, self.directory, ["Sales - Accounts and Contacts"]), data)
+        with self.assertRaisesRegex(ValueError, "Available: accounts-contacts, leads"):
+            browser.pull(self.page, self.directory, ["Sales - Bogus"], restart=True)
+        self.assertFalse((self.directory / "pending.json").exists())
+
+
+class IdeaPage(OfflineChrome):
+    """read_idea() on a made-up idea page. The inherited list tests run once, in the class above."""
+    URL = "https://ideas.salesforce.com/s/idea/a0B000000000001AAA"
+
+    def setUp(self):
+        super().setUp()
+        self.html = (ROOT / "tests/extension/idea_page.html").read_text(encoding="utf-8")
+        self.status, self.loads = 200, 0
+
+        def answer(route):
+            self.loads += 1
+            route.fulfill(status=self.status, body=self.html, content_type="text/html")
+
+        self.page.unroute("**/*")
+        self.page.route("**/*", answer)
+
+    def test_full_text_without_names_or_comments(self):
+        idea = browser.read_idea(self.page, self.URL)
+        self.assertEqual((idea["text_status"], idea["category"], idea["points"]), ("full", "Sales - Socks & Drawers", "64360"))
+        self.assertTrue(idea["text"].endswith("by size"))
+        for word in ("Person", "I want this", "Not planned this year"):
+            self.assertNotIn(word, str(idea))
+
+    def test_text_that_arrives_late_is_waited_for(self):
+        self.html = self.html.replace("put(detail.querySelector(\"lightning-rich\"),",
+                                      "setTimeout((...a) => put(detail.querySelector(\"lightning-rich\"), ...a), 400,")
+        self.assertTrue(browser.read_idea(self.page, self.URL)["text"].endswith("by size"))
+
+    def test_too_many_requests_is_a_refusal(self):
+        for self.status in (429, 403, 503):
+            with self.subTest(self.status), self.assertRaises(browser.Refused):
+                browser.read_idea(self.page, self.URL)
+        self.status, self.html = 200, "<p>Too many requests</p>"
+        with self.assertRaises(browser.Refused):
+            browser.read_idea(self.page, self.URL)
+        self.assertEqual(self.loads, 4)
+
+    def test_a_removed_or_blank_page(self):
+        self.status = 404
+        self.assertIsNone(browser.read_idea(self.page, self.URL))
+        self.status, self.html = 200, "<p>Loading</p>"
+        with self.assertRaisesRegex(browser.Incomplete, "did not show") as caught:
+            browser.read_idea(self.page, self.URL)
+        self.assertNotIsInstance(caught.exception, browser.Refused)
+
+
+for name in [n for n in vars(OfflineChrome) if n.startswith("test_")]:
+    setattr(IdeaPage, name, None)
+
+
+@unittest.skipUnless(sync_playwright and os.getenv("PPF_TEST_IDEAS_BROWSER"), "opt-in simulated Chrome tests")
+class RealBrowser(unittest.TestCase):
+    """browser() itself, with a Chrome that is kept offline and out of sight."""
+
+    def setUp(self):
+        from playwright.sync_api import BrowserType
+        start = BrowserType.launch
+        self.enterContext(patch.object(BrowserType, "launch", lambda kind, **o: start(
+            kind, channel="chrome", headless=True, args=["--host-resolver-rules=MAP * ~NOTFOUND"])))
+
+    def test_a_page_that_hangs_ends_in_an_error_that_can_be_retried(self):
+        with patch.object(browser, "STALL", 2), self.assertRaises(browser.Incomplete) as caught:
+            with browser.browser() as page:
+                page.evaluate("() => { while (true) {} }")
+        self.assertNotIsInstance(caught.exception, browser.Refused)
+
+    def test_the_time_limit_and_a_429_reach_the_reader(self):
+        with self.assertRaises(browser.TimeUp), browser.browser(until=0) as page:
+            browser.open_list(page)
+        with self.assertRaises(browser.Refused), browser.browser() as page:
+            page.route("**/*", lambda route: route.fulfill(status=429 if "data" in route.request.url else 200,
+                                                           content_type="text/html", body="<script>fetch('/data')</script>"))
+            with patch.object(browser, "DELAY", 0):
+                browser.read_idea(page, IdeaPage.URL)
