@@ -240,6 +240,8 @@ class ExtensionTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node not installed")
     def test_row_parsing(self):
         cases = [
+            (["T", "Sales - Data.com", "80 points", "Open"],
+             ["80", "Open", "", "", "Sales - Data.com"]),
             (["T", "Sales - Teapots", "16 November 2006", "Points: 1,234", "In Development • Building"],
              ["1234", "In Development", "Building", "2006-11-16", "Sales - Teapots"]),
             (["T", "45.5K", "Points", "2/30/2020", "I got 12 points today", "Opened"], ["", "", "", "", ""]),

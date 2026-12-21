@@ -54,7 +54,9 @@ var ideaExport = (() => {
           if (known(STATUSES, p)) row.status = row.status || known(STATUSES, p);
           else row.substatus = row.substatus || known(SUBSTATUSES, p);
         }
-      } else if (!row.category && line.length <= 80 && /^[A-Z][^.!?]* [-–] [A-Z][^.!?]*$/.test(line)) {
+      } else if (!row.category && line.length <= 80 && /^[A-Z][^!?]* [-–] [A-Z][^!?]*$/.test(line)
+                 && !/\.(?![\p{L}\d])/u.test(line)) {
+        // A product can include an internal dot (Data.com). Still reject sentence punctuation.
         row.category = line.replace(/ [–] /, " - "); // "Platform - Lists"
       }
     });
