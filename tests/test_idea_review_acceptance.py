@@ -136,6 +136,16 @@ class Review(unittest.TestCase):
             self.refresh()
         self.assertEqual(self.local.read_bytes(), old)
 
+    def test_repeated_download_with_new_timestamp_does_not_erase_changes(self):
+        self.refresh()
+        self.export(card(3))
+        second = self.refresh()
+        self.assertTrue(second["ideas"][key(3)]["new"])
+        another = self.download.with_name("ideaexchange-export-2026-01-01-151600.csv")
+        another.write_bytes(self.download.read_bytes())
+        self.assertEqual(ie.export_files(self.cfg), [])
+        self.assertEqual(self.refresh(), second)
+
     @unittest.skipUnless(os.getenv("PPF_TEST_IDEAS_EXCEL"), "opt-in local desktop spreadsheet test")
     def test_excel_roundtrip_and_changes_after_reorder(self):
         data = self.refresh()

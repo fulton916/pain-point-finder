@@ -190,13 +190,23 @@ def export_files(cfg: dict) -> list[Path]:
         return []
     files = sorted((ROOT / Path(os.path.expanduser(folder))).glob(EXPORT_GLOB), key=lambda p: p.name)
     # After an ideas refresh, replaying old downloads could undo newer Salesforce changes.
-    # Ignore only exports already absorbed into this full list. A missing list can still be rebuilt.
+    # Compare contents because Chrome can download the same list under a fresh timestamp.
+    # A missing list can still be rebuilt, even if a ledger is present.
     local = local_path(cfg)
     if local and local.exists():
         ledger = review_dir(local) / "imports.json"
         if ledger.exists():
-            imported = json.loads(ledger.read_text(encoding="utf-8"))
-            files = [p for p in files if p.name not in imported or imported[p.name] != export_id(p)]
+            imported = set(json.loads(ledger.read_text(encoding="utf-8")).values())
+            pending = []
+            for path in files:
+                try:
+                    if export_id(path) in imported:
+                        continue
+                except OSError:
+                    # Let the caller handle a locked file. Search can still use all the other inputs.
+                    pass
+                pending.append(path)
+            return pending
     return files
 
 
