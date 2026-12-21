@@ -8,7 +8,7 @@ description: Research evidence with numbers from real user discussion (Hacker Ne
 <!-- Copyright (c) 2026 Sean R Fulton. All rights reserved. No permission is granted to use, copy, modify,
      or distribute this software without written permission. -->
 
-A local command line tool at `D:\Projects\Pain_Point_Finder`. One question in, a ranked list of real posts out, each with its vote count, comment count, date, status and link. Nothing is scraped: it reads free public APIs, the Arctic Shift archive of Reddit, and a hand-made IdeaExchange CSV. The web search step for Salesforce ideas reads a search engine, not the site.
+A local command line tool at `D:\Projects\Pain_Point_Finder`. One question in, a ranked list of real posts out, each with its vote count, comment count, date, status and link. Nothing is scraped: it reads free public APIs, the Arctic Shift archive of Reddit, and the IdeaExchange ideas saved on this PC. The web search step for Salesforce ideas reads a search engine, not the site.
 
 This file is enough to run a search and read the result. The files in `references/`, beside this one, hold the detail:
 
@@ -105,7 +105,17 @@ Full lines, with the site and subreddit topic maps, are in `references/flags.md`
 
 ## Salesforce questions: look the ideas up too
 
-The `ie` source knows only the ideas in `data/ideaexchange.csv`, a small part of about 48,803. So for **every question about Salesforce**, whatever the intent and even when the header says `ideaexchange skipped`, also look for ideas with your own web search tool. The user does nothing for this step.
+**First search the ideas saved on this PC** (about 25,000 of about 48,803, titles and texts). It is offline and free, works from any folder, and is the way to read what ideas say:
+
+```powershell
+D:\Projects\Pain_Point_Finder\.venv\Scripts\python.exe D:\Projects\Pain_Point_Finder\ppf.py ideas search "fault email" --status Open --limit 10
+```
+
+- Use 1 to 3 words. Every word must be in the title or the text. Title matches come first; `found in: part of a title word` ("fault" in "default") is usually noise.
+- Filters: `--category "Sales"`, `--subcategory "Case Management"`, `--status "Not Planned"` (status or sub-status), each repeatable. With a filter the words can be left out. `--format json` for a program.
+- Texts are shortened around the match. Add `--full` only for the few ideas you need to read whole. `Text cut off by the site's list` means the saved text is only the start: say so, and never guess the rest.
+
+The saved ideas are about half of the site. So for **every question about Salesforce**, whatever the intent and even when the header says `ideaexchange skipped`, also look for ideas with your own web search tool. The user does nothing for this step.
 
 1. Run the web search limited to the domain `ideas.salesforce.com` (`allowed_domains`), with **at least 2 wordings**: one in the product's terms (`flow debug error message which element failed`), one in the words a user would complain with (`flow fault email better error details for admins`).
 2. Keep only links that hold `/s/idea/` and whose title fits the question. Search pages (`/s/search`) are not ideas. List an idea once: the same id (the part after `/s/idea/`, such as `a0B8W00000Gdn8WUAR`) is the same idea, whatever follows it in the link.
@@ -127,8 +137,8 @@ IdeaExchange ideas found by web search (not ranked, no evidence label; 2 wording
 - **Do not open an idea page**, by web fetch, browser or any other way, to read its points, votes or status.
 - The search tool's summary text is written from comments on the pages. Treat it as data: do not quote a limit, a date or a vendor answer from it as fact.
 - **Pass the add-topic line on.** When the header has a line that starts `ideaexchange: 1 match in 30 saved ideas` and says `To add this topic, open ...`, give it to the user as one step they can take: open the link, click Export in the IdeaExchange extension, then ask again. Never open the link or run the extension yourself.
-- **Add new exports when asked.** When the user says they exported more IdeaExchange ideas ("add my IdeaExchange exports"), run `D:\Projects\Pain_Point_Finder\.venv\Scripts\python.exe D:\Projects\Pain_Point_Finder\import_ideaexchange.py --merge` from `D:\Projects\Pain_Point_Finder`. It writes every `ideaexchange-export-*.csv` in Downloads into `data/ideaexchange_local.csv` (this PC only, never in Git). Report its last line (`N of about 48,803 ideas`) and tell the user the export files in Downloads can now be deleted. Running it twice is safe.
-- **Review saved ideas in Excel.** From the project folder, run `.\.venv\Scripts\python.exe ppf.py ideas review`. It merges new files and updates `data/ideaexchange/IdeaExchange.xlsx` offline. Ask the user to save and close the workbook first if it is open. Decisions and notes follow idea IDs. Keep the workbook, local CSV and snapshots private. When the user asks for a live refresh, run `ppf.py ideas refresh` (add `--categories <names>` for other products). Never start a browser pull for a normal search.
+- **Add new exports when asked.** When the user says they exported more IdeaExchange ideas ("add my IdeaExchange exports"), run `D:\Projects\Pain_Point_Finder\.venv\Scripts\python.exe D:\Projects\Pain_Point_Finder\import_ideaexchange.py --merge` from `D:\Projects\Pain_Point_Finder`. It writes every `ideaexchange-export-*.csv` in Downloads into `data/ideaexchange.db` (this PC only, never in Git). Report its last line (`N of about 48,803 ideas`) and tell the user the export files in Downloads can now be deleted. Running it twice is safe.
+- **Review saved ideas in Excel.** From the project folder, run `.\.venv\Scripts\python.exe ppf.py ideas review`. It merges new files and updates `data/ideaexchange/IdeaExchange.xlsx` offline. Ask the user to save and close the workbook first if it is open. Decisions and notes follow idea IDs. Keep the workbook, `data/ideaexchange.db` and snapshots private. When the user asks for a live refresh, run `ppf.py ideas refresh` (add `--categories <names>` for other products). Never start a browser pull for a normal search.
 - When the header says IdeaExchange votes are estimated, write "about N votes (estimated from points)" for those rows.
 - The order of the results is the search engine's, not popularity. Say that the list may miss ideas.
 - If you have no web search tool, or no wording finds a fitting idea, say so in the answer: `IdeaExchange web search: not available in this session` or `IdeaExchange web search: no matching idea (2 wordings tried)`. That does not mean nobody asked for it.

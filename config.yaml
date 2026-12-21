@@ -523,10 +523,13 @@ ideaexchange:
   # Where Chrome saves the extension's exports (issue #102, extension/). Every search reads the
   # ideaexchange-export-*.csv files there next to the CSV; `python import_ideaexchange.py --merge` writes them in.
   exports_dir: D:/Downloads
-  # The full list (issue #102, Sean 2026-12-20): every exported idea, written by --merge, kept on this PC only
-  # (gitignored: the repo is public). Searches read it instead of csv_path when it exists; csv_path stays the
-  # committed starter rows for tests and fresh clones. Every search header says how many ideas it searched,
-  # with a warning when this file is missing.
+  # The full list (issue #102, Sean 2026-12-20): every exported idea with its text, written by --merge, kept on
+  # this PC only (gitignored: the repo is public). A SQLite file with full-text search since issue #119. Searches
+  # read it instead of csv_path when it exists; csv_path stays the committed starter rows for tests and fresh
+  # clones. Every search header says how many ideas it searched, with a warning when this file is missing.
+  db_path: data/ideaexchange.db
+  # Where the full list was before issue #119. When this file exists and db_path does not, the next command
+  # builds the database from it and moves this file to data/ideaexchange/backup/.
   local_csv_path: data/ideaexchange_local.csv
   # Fewer matches than this: the header says which list page to export to add the topic.
   add_topic_below: 3

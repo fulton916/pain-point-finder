@@ -139,7 +139,8 @@ class DefaultWindowReturnsRowsAndHeaderSaysNotDateFiltered(unittest.TestCase):
         cfg = load_config()  # the real data/ideaexchange.csv (tracked, so this runs in CI too)
         result = run_ie_search(cfg)
         self.assertGreater(len(result["rows"]), 0)
-        self.assertTrue(all("reports" in r["title"].lower() for r in result["rows"]))
+        # Since issue #119 "reports" also finds "report" and "reporting".
+        self.assertTrue(all("report" in r["title"].lower() for r in result["rows"]))
         self.assertIn("not date-filtered", sources_line(ppf.format_md(result)))
 
 

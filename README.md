@@ -1,6 +1,6 @@
 # Pain Point Finder: evidence for research questions
 
-An on-demand evidence tool for research questions: is this a real problem, is there demand, what do people use, how do people do it, X or Y, what do one product's users say, is interest growing. Ask it one question and it returns real user discussion about that question, with vote counts, from free APIs: Hacker News, GitHub issues and Discussions, Stack Exchange, Reddit (through the Arctic Shift archive), Bluesky, YouTube comments, App Store reviews and a hand-made IdeaExchange CSV, plus GitHub repositories with their stars, for finding the free tools and packs people use. Each result comes with its score, comment count, date, status and link, ranked and labeled so you can tell a widely felt pain point (or a widely used tool, or a common question) from one person's gripe. `--intent` says which kind of question you are asking.
+An on-demand evidence tool for research questions: is this a real problem, is there demand, what do people use, how do people do it, X or Y, what do one product's users say, is interest growing. Ask it one question and it returns real user discussion about that question, with vote counts, from free APIs: Hacker News, GitHub issues and Discussions, Stack Exchange, Reddit (through the Arctic Shift archive), Bluesky, YouTube comments, App Store reviews and saved IdeaExchange ideas, plus GitHub repositories with their stars, for finding the free tools and packs people use. Each result comes with its score, comment count, date, status and link, ranked and labeled so you can tell a widely felt pain point (or a widely used tool, or a common question) from one person's gripe. `--intent` says which kind of question you are asking.
 
 It is built to be called by Claude sessions in other projects (through the skill in `docs/skill/`) and by hand from PowerShell. It also keeps the original **sweep mode**, which scans a whole topic (default: Salesforce) and writes a ranked CSV.
 
@@ -15,7 +15,7 @@ Search reads IdeaExchange locally. [Review ideas in Excel](#review-ideaexchange-
 | `hn` | Hacker News | Algolia HN Search API | No | 10,000 requests/hour per IP. The tool waits 1 second between requests. |
 | `gh` | GitHub issues | GitHub REST search API | Yes: a free, read-only fine-grained token in `.env` (without one it runs unauthenticated, 10 searches/minute) | 5,000 requests/hour with a token; search is 30 requests/minute and at most 1,000 results per query. The tool waits 2.5 seconds between pages and honors `Retry-After`. |
 | `se` | Stack Exchange | API v2.3 `/search/advanced`, one site per question: `--site`, else a site picked from the question's words by the `stackexchange.sites` map (cooking, fitness, money, diy, travel, law, ...); when neither picks one the source is skipped and the header says so (pass `--site`); the header says which. Every word must be in the title, in any order; a word naming the site (`salesforce` on salesforce.stackexchange.com) is left out of the match | Optional: a free key from stackapps.com in `.env` | 10,000 requests/day with a key (300 without), never more than 30 requests/second, and the API may ask for a `backoff` pause which the tool honors. The tool waits 1 second between pages. Content is CC BY-SA 4.0 (see Attribution). |
-| `ie` | IdeaExchange | A CSV you make by hand, searched locally; `--since` is not applied to it (the CSV has posted dates only) | No | None (local file). |
+| `ie` | IdeaExchange | The ideas saved on this PC, titles and texts, searched offline (see [Search the saved ideas](#search-the-saved-ideas)); a fresh clone has the 30 starter ideas; `--since` is not applied (posted dates only) | No | None (local file). |
 | `rd` | Reddit, via the Arctic Shift archive | `GET /api/posts/search`, one request per subreddit, newest first, at most 100 posts each. The subreddits come from `--subreddits`, else the question's words matched against the `reddit.topics` map, else the archive's subreddit name search (`GET /api/subreddits/search`, largest public subreddits first, at most 3 with 10,000+ subscribers); when none of them gives a subreddit the source is skipped and the header says why (pass `--subreddits`); the header says which | None | Dynamic (one volunteer's server). A 100-post request takes about 4 seconds. The archive refuses a keyword search it judges too costly with `422 Timeout. Maybe slow down a bit`, mostly over long time windows (checked 2026-12-04, issue #45). The tool waits 6 seconds between subreddits; it asks each subreddit for its newest 90 days first (one request for `--since 3m`), then for the rest of the window in one request, and if the archive refuses that it walks back in 90-day slices, newest first, 6 seconds apart, for at most about 45 seconds from the first request (issue #81; measured in issue #86). The header says how far back it got, and the `--trend` line marks it (try a shorter `--since` when it stops short). A subreddit takes about 52 seconds at worst, so a search that asks 3 subreddits takes up to about 2 minutes 50 seconds. No published terms, no uptime promise; may stop after Reddit's public API closes in March 2027. Scores are as archived, usually at posting time (see Attribution). Not in the default source list for that reason. |
 | `bs` | Bluesky | `app.bsky.feed.searchPosts` on the public Bluesky API, most liked first, up to `bluesky.max_pages` (3) pages of 100 posts per question. In practice one page: on 2026-11-26 the API refused every unauthenticated request for a further page (HTTP 403), so the tool keeps the top 100 and the header says paging stopped | None | No published number (checked 2026-11-26: the docs call the limits "generous" and answer HTTP 429 when they are crossed). The tool waits 1 second between pages and backs off on 429. The documented host `public.api.bsky.app` refused every request from here with a 403 on 2026-11-26, so the tool tries it once and falls back to `api.bsky.app`, saying so in the header. Likes are the score; a Bluesky row alone is capped at Moderate because likes measure a post's spread, not a problem's size. Not in the default source list for that reason. |
 | `as` | App Store customer reviews | The iTunes Search API finds up to `appstore.apps` (3) apps for the words (`--apps` names app ids instead), then each app's public customer-review feed gives its most-helpful reviews, `appstore.pages` (2) pages of 50. The title ends with the app name in brackets, the body starts with the star rating (`(2/5 stars)`), and each row links to the app's reviews page on apps.apple.com | None | About 20 Search API calls a minute (the API's own page, read 2026-11-26); one question sends one. The tool waits 1 second between requests and backs off on 429. Helpful votes are the score; an App Store row alone is capped at Moderate because one app's reviews describe one product, not a cross-market problem. Not in the default source list for that reason. |
@@ -395,7 +395,7 @@ Four more columns are optional: `category`, `votes_estimated` (`yes` when the vo
 
 One idea per line. `votes` is the score: the vote count shown on the idea's own page (roughly 1 vote = 10 points; the site's count is not exactly points / 10). `status` is the main status the site shows (Open, In Development, Delivered, Archived); it drives the ranking through `scoring.status_weights`, where Delivered, Archived and Not Planned count a quarter. `substatus` is the site's second status line (Partial, Not Planned, Complete, Building, Submitted, Never, On Roadmap, Beta Testing); it is printed under the row and never changes the weight. The column may be left out of an older file. Leave a cell empty if the site does not show it.
 
-Search mode (`--sources ie`) reads this file directly on every search, so it works in a fresh clone with no extra step and an edit shows up on the next search. Sweep mode imports it for you (`python ppf.py sweep` runs the importer when the file exists). To import it by hand for sweep mode, run:
+As long as there is no full list on this PC, search mode (`--sources ie`) reads this file directly on every search, so it works in a fresh clone with no extra step and an edit shows up on the next search. Sweep mode imports it for you (`python ppf.py sweep` runs the importer when the file exists). To import it by hand for sweep mode, run:
 
 ```powershell
 python import_ideaexchange.py
@@ -406,6 +406,31 @@ The `--since` window is not applied to IdeaExchange rows, and the result header 
 ```powershell
 python import_ideaexchange.py --sample
 ```
+
+### Search the saved ideas
+
+To see what the saved ideas say, search them on their own. It works offline and from any folder:
+
+```powershell
+D:\Projects\Pain_Point_Finder\.venv\Scripts\python.exe D:\Projects\Pain_Point_Finder\ppf.py ideas search "fault email"
+```
+
+Put the words in one pair of quotes. An idea matches when every word is in its title or its text. Ideas with all the words in the title come first, then those with a word only in the text, then those where a word is only part of a longer title word ("fault" in "default"). Inside each group the most votes come first. "report" also finds "reports" and "reporting". The word "salesforce" is skipped, because every idea is about it.
+
+| Flag | What it does |
+|---|---|
+| `--category "Sales"` | Only this category. Repeat the flag for more than one. |
+| `--subcategory "Case Management"` | Only this sub-category. Repeatable. |
+| `--status "Open"` | Only this status or sub-status, such as `Delivered`, `Partial` or `"Not Planned"`. Repeatable. An idea that is Delivered with the sub-status Partial counts as Partial, not Delivered. |
+| `--limit 50` | How many ideas to print (default 20). The header says how many matched. |
+| `--full` | Print all of the saved text. Without it you get about 240 characters around the first match. |
+| `--format json` | JSON for a program. |
+
+You can leave the words out when you give a filter. A name you type in part works too, and a name that fits nothing prints the ones you can choose from.
+
+Each idea says **Full text**, **Text cut off by the site's list** (the site's list page shows only the first 200 characters) or **No text saved**. To get the rest of a cut-off text, save the idea from its own page (see "Add ideas with the Chrome extension").
+
+**Where the ideas are.** The full list is one SQLite file, `data/ideaexchange.db`, on this PC only. Until issue #119 it was `data/ideaexchange_local.csv`. The first command that needs the list builds the database from that file, checks that every row is the same, and moves the old file to `data/ideaexchange/backup/`. You do nothing.
 
 ### Review IdeaExchange in Excel
 
@@ -423,7 +448,7 @@ This works offline. It uses the full list on this PC, adds new extension files f
 - Enter decisions and plain-text notes in **Decision** and **Notes**. Filter Decision to Shortlist for your picks. Save before closing. These two columns follow each idea ID across refreshes. Other edits, extra sheets and custom formatting are replaced. Leave the Ideas sheet, column names and IDs intact.
 - The first snapshot is the baseline. New means first observed here. Changes compare against the previous observation for that idea. A blank change means no comparison is available. Rebuilding without new data keeps the last comparison.
 
-Keep `data/ideaexchange_local.csv` and the entire `data/ideaexchange/` folder together. Git ignores both. The folder contains dated history, progress, the workbook and its previous version. Back them up privately. If Excel is locked, save and close it and repeat `ideas review` to rebuild from the saved snapshot.
+Keep `data/ideaexchange.db` and the entire `data/ideaexchange/` folder together. Git ignores both. The folder contains dated history, progress, the workbook and its previous version. Back them up privately. If Excel is locked, save and close it and repeat `ideas review` to rebuild from the saved snapshot.
 
 #### Optional browser refresh
 
@@ -487,7 +512,7 @@ The popup says how many characters it saved. The file has the title, link, categ
 
 After you change the extension's files, open `chrome://extensions` and click its reload arrow.
 
-The next search with `ie` reads the new files by itself. To keep the ideas for good, write them into the full list, `data/ideaexchange_local.csv`; after that you can delete the exports:
+The next search with `ie` reads the new files by itself. To keep the ideas for good, write them into the full list, `data/ideaexchange.db`; after that you can delete the exports:
 
 ```powershell
 python import_ideaexchange.py --merge
@@ -495,7 +520,7 @@ python import_ideaexchange.py --merge
 
 The full list stays on this PC only: Git ignores it, because the repo is public. The first merge starts it from `data/ideaexchange.csv`, the 30 starter ideas that tests and a fresh copy of the repo use. Every search with `ie` prints `IdeaExchange: searched N of about 48,803 ideas.`, and adds a WARNING if the full list is missing, so a search that saw only the starter ideas never looks like a real "nothing found". `python ppf.py doctor` shows the same count.
 
-An idea is kept once, however often you export it. Your real vote counts stay; ideas from a list page get votes = points / 10, marked as estimated. A cut-off text never replaces a full one, and exports made before the text columns existed still work. Searches still match titles only. Points change all year, so export again about every 4 months, or before a question that leans on them. If Chrome saves files somewhere else, change `ideaexchange.exports_dir` in `config.yaml`.
+An idea is kept once, however often you export it. Your real vote counts stay; ideas from a list page get votes = points / 10, marked as estimated. A cut-off text never replaces a full one, and exports made before the text columns existed still work. Points change all year, so export again about every 4 months, or before a question that leans on them. If Chrome saves files somewhere else, change `ideaexchange.exports_dir` in `config.yaml`.
 
 An idea Salesforce marks Delivered with the sub-status Partial shows as **Partial**: only part of it shipped, so it sinks half as far as a fully delivered idea and can still be Strong.
 
@@ -556,7 +581,8 @@ collect_bluesky.py       Bluesky collector and search source, via the public Blu
 collect_youtube.py       YouTube comments collector and search source, via YouTube Data API v3 (free key)
 collect_appstore.py      App Store customer reviews collector and search source, via Apple's public iTunes Search API and review feed (no key)
 extension/               Chrome extension that exports an open IdeaExchange list page, or one open idea with its full text, to CSV
-import_ideaexchange.py   IdeaExchange: local search straight from the CSV, and the CSV importer for sweep mode
+import_ideaexchange.py   IdeaExchange: local search, merging the extension's exports, and the CSV importer for sweep mode
+idea_db.py               the saved ideas as one SQLite file with full-text search
 merge_and_score.py       dedupe, normalize, weight, label, write ranked.csv
 docs/skill/              the Claude skill: SKILL.md plus references/ (copy the folder to ~/.claude/skills/pain-point-finder/)
 docs/sources.md          every source in full, for anyone changing the code: endpoints, limits, terms
@@ -566,6 +592,7 @@ tests/                   unit tests for the scorer, the collectors, the store an
 .claude/agents/tester.md the tester agent: writes acceptance tests from an issue's "Done when" lines before a PR opens
 data/ideaexchange.sample.csv   made-up rows for testing the importer only
 data/evidence.db         the SQLite store (ignored by git)
+data/ideaexchange.db     every saved idea with its text (ignored by git, on this PC only)
 data/raw/                one JSONL file per source (ignored by git)
 data/output/             ranked.csv, merge_log.csv, themes.md
 ```
