@@ -91,7 +91,8 @@ def snapshot(rows, previous, results, now, observed):
     coverage = dict(previous.get("coverage", {}))
     if results is not None:
         for name, cards in results.items():
-            coverage[name] = {"date": now, "count": len({ie.idea_key(r["url"]) for r in cards})}
+            coverage[name] = {"date": now, "count": len({ie.idea_key(r["url"]) for r in cards}),
+                              "partial": getattr(results, "partial", {}).get(name, "")}
     return {"date": now, "baseline": not previous, "ideas": ideas, "coverage": coverage,
             "selected": list(results or []), "kind": "Browser" if results is not None else "Saved files"}
 
@@ -125,6 +126,8 @@ def review(cfg, local: Path, results=None):
     publish(workbook, state)
     print(f"{len(state['ideas']):,} saved ideas. {sum(r['new'] for r in state['ideas'].values()):,} "
           f"marked new.\n{workbook}")
+    for name, why in getattr(results, "partial", {}).items():
+        print(f"PARTIAL: {name}. Saved what the site showed, but {why}.")
     if (directory / "pending.json").exists():
         print("A browser pull is incomplete. The workbook shows the last saved data.")
 

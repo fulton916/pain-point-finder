@@ -10,7 +10,7 @@ import re
 import time
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 from common import ROOT
 from import_ideaexchange import idea_key
@@ -22,10 +22,31 @@ DELAY = 3
 RESUME_HOURS = 24  # older saved progress would be recorded as today's points and statuses
 SETTLE = 5  # an idea still missing a field this long after the list stopped changing is kept as it is
 EXTRACTOR = ROOT / "extension" / "extract.js"
+# The page address holds the filters. Each group is one status box as the site ticks it (checked 2026-12-21).
+STATUSES = ("submitted,not-planned,on-roadmap,more-information-required", "building,beta-testing", "partial,complete",
+            "bug-or-support-issue,retired-product-or-feature,low-activity,never,merged")
+SORTS = {"points": lambda r: int(r["points"]) if r["points"] else None,
+         "createdDate": lambda r: r["posted_date"] or None}
 
 
 class Incomplete(ValueError):
     """The page does not establish that we reached the end of this category."""
+
+
+class Capped(Incomplete):
+    """The site stops this list here (about 2,000 ideas). A narrower or reversed list can show the rest."""
+
+    def __init__(self, rows, address=""):
+        super().__init__(f"The site shows only the first {len(rows):,} ideas of this list.")
+        self.rows, self.address = rows, address
+
+
+class Pulled(dict):
+    """Category -> rows, plus why a category is partial (category -> reason)."""
+
+    def __init__(self):
+        super().__init__()
+        self.partial = {}
 
 
 def write_json(path, value):
@@ -58,13 +79,20 @@ def on_search(page):
     return url.scheme == "https" and url.netloc == "ideas.salesforce.com" and url.path.rstrip("/") == "/s/search"
 
 
-def filter_options(page):
-    """Return display labels and their controls on a fresh unfiltered page (native or Lightning)."""
-    response = page.goto(SEARCH, wait_until="domcontentloaded")
+def open_list(page, filters=""):
+    """Load the search page, unfiltered or with the filters the site keeps in its own address."""
+    if filters:
+        page.goto("about:blank")  # a changed fragment alone would not reload the list
+    response = page.goto(SEARCH + filters, wait_until="domcontentloaded")
     if not response or not response.ok or not on_search(page):
         raise Incomplete("Search page unavailable or redirected. Check access.")
     # Reuse the widget parser without invoking its download function.
     page.evaluate("() => {\n" + EXTRACTOR.read_text(encoding="utf-8") + "\nwindow.ideaExport = ideaExport; }")
+
+
+def filter_options(page):
+    """Return display labels and their controls on a fresh unfiltered page (native or Lightning)."""
+    open_list(page)
     native = page.get_by_role("combobox", name=CATEGORY)
     group = page.get_by_role("group", name=CATEGORY)
     toggle = page.get_by_role("button", name=CATEGORY)
@@ -144,7 +172,8 @@ READ = r"""() => {
   return {rows, more: Boolean(ideaExport.showMoreButton(document)),
     shown: number(count?.[1]), total: number(count?.[2]),
     empty: /no (?:matching )?(?:ideas|results) (?:were )?found/i.test(body),
-    limited: /showing (?:only |the )?first |result limit reached|too many requests|try again later/i.test(pageText)};
+    blocked: /too many requests|try again later/i.test(pageText),
+    capped: /showing (?:only |the )?first |result limit reached/i.test(pageText)};
 }"""
 BUSY = '[aria-busy="true"]:visible, [role="progressbar"]:visible, lightning-spinner:visible'
 MORE = re.compile(r"^(?:show|load|view|see) more(?: results| ideas)?$", re.I)
@@ -165,8 +194,10 @@ def batch(page, category, previous, accepted=frozenset()):
         if not page.locator(BUSY).count():
             state = page.evaluate(READ)
             rows = state["rows"]
-            if state["limited"]:
-                raise Incomplete("The site reported a limit. Check coverage.")
+            if state["blocked"]:
+                raise Incomplete("The site says there are too many requests or to try again later. Wait before you rerun.")
+            if state["capped"] and previous and len(rows) <= previous:
+                return state
             if not rows and state["empty"] and not previous:
                 return state
             if (rows and len(rows) > previous and state["shown"] in (None, len(rows))
@@ -192,14 +223,16 @@ def check_end(state, count, clicked):
     elif not clicked and state["shown"] != count:
         raise Incomplete("Missing result count and View more results control.")
     elif count >= 1000 and count % 1000 == 0:
-        raise Incomplete(f"The list stopped at exactly {count} without a total. Possible site limit.")
+        raise Capped(state.get("rows", []) or [None] * count)
 
 
-def collect(page, name, path):
+def collect(page, name, path, part=""):
     """One accumulated list. On resume replay View more until the previously saved IDs are covered."""
     prior = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if prior.get("done"):
         return prior["rows"]
+    if prior.get("capped"):
+        raise Capped(prior["rows"], prior["address"])
     saved = {idea_key(row["url"]) for row in prior.get("rows", [])}
     previous = 0
     gaps = frozenset()
@@ -211,7 +244,10 @@ def collect(page, name, path):
         if saved.issubset(ids):
             write_json(path, {"done": False, "rows": rows})
             saved = ids
-        print(f"{name}: {len(ids):,} ideas", flush=True)
+        print(f"{name}{part}: {len(ids):,} ideas", flush=True)
+        if state["capped"]:
+            write_json(path, {"done": False, "capped": True, "rows": rows, "address": page.url})
+            raise Capped(rows, page.url)
         if not state["more"]:
             # Confirm that the list has settled before calling this the last batch.
             page.wait_for_timeout(1200)
@@ -219,7 +255,11 @@ def collect(page, name, path):
             if [r["url"] for r in rows] != [r["url"] for r in confirmed["rows"]]:
                 continue
             if not confirmed["more"]:
-                check_end(confirmed, len(rows), bool(previous))
+                try:
+                    check_end(confirmed, len(rows), bool(previous))
+                except Capped:
+                    write_json(path, {"done": False, "capped": True, "rows": rows, "address": page.url})
+                    raise Capped(rows, page.url) from None
                 if not saved.issubset(ids):
                     raise Incomplete("The list changed during resume. Use --restart to take a new snapshot.")
                 write_json(path, {"done": True, "rows": rows})
@@ -233,6 +273,72 @@ def collect(page, name, path):
         if not button.count() or not button.first.is_enabled():
             raise Incomplete("View more results became unavailable.")
         button.first.click()
+
+
+def ends_meet(high, low, value):
+    """Two cut-off lists, highest first and lowest first, hold every idea when the lowest value of the first is
+    below the highest of the second. Equal values prove nothing: ideas that share it may be in neither. Each list
+    must really run its own way, so a sort the site ignored never counts as proof."""
+    high, low = ([v for v in map(value, rows) if v is not None] for rows in (high, low))
+    return bool(high and low) and high[0] > high[-1] and low[0] < low[-1] and min(high) < max(low)
+
+
+def read_part(page, name, stem: Path, category, statuses="", sorts=("points",), part=""):
+    """One filtered list, from both ends when the site cuts it off: (rows, whether that is all of them)."""
+    found = {}
+    for field in sorts:
+        ends = []
+        for order in ("desc", "asc"):
+            path = stem.with_name(f"{stem.name}-{field}-{order}.json")
+            saved = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+            if not (saved.get("done") or saved.get("capped")):
+                page.wait_for_timeout(DELAY * 1000)
+                open_list(page, f"#t=All&sortField={field}&sortOrder={order}&categories={quote(category)}"
+                          + (f"&statuses={quote(statuses)}" if statuses else ""))
+            try:
+                rows, whole = collect(page, name, path, part), True
+            except Capped as exc:
+                rows, whole = exc.rows, False
+            found.update((idea_key(r["url"]), r) for r in rows)
+            if whole:
+                return found, True
+            ends.append(rows)
+        if ends_meet(*ends, SORTS[field]):
+            return found, True
+    return found, False
+
+
+def split(page, name, capped, folder: Path):
+    """A category over the site's limit, read through its sub-categories: (rows, why it is partial or "")."""
+    chosen = parse_qs(urlsplit(capped.address).fragment).get("categories", [""])[0]
+    parts = [p for p in chosen.split(",") if p]
+    if not parts:
+        return capped.rows, "the page address lists no sub-categories"
+    print(f"{name}: over the site's limit, so reading its {len(parts)} sub-categories one by one.", flush=True)
+    folder.mkdir(exist_ok=True)
+    known = {s for group in STATUSES for s in group.split(",")}
+    found, cut = {}, []
+    for i, part in enumerate(parts, start=1):
+        label = part.partition("|")[2] or part
+        stem = folder / f"{i}-{re.sub(r'[^a-z0-9-]', '', label)}"
+        rows, whole = read_part(page, name, stem, part, part=f" / {label}")
+        if not whole:
+            whole = True
+            for n, group in enumerate(STATUSES):
+                more, all_read = read_part(page, name, stem.with_name(f"{stem.name}-s{n}"), part, group, tuple(SORTS),
+                                           part=f" / {label} / {group.partition(',')[0]}")
+                rows.update(more)
+                whole = whole and all_read
+            # A status the site added since would be in none of the groups.
+            whole = whole and {re.sub(r"[^a-z]+", "-", r["substatus"].lower()) for r in rows.values()} <= known | {""}
+        found.update(rows)
+        if not whole:
+            cut.append(label)
+    outside = {idea_key(r["url"]): r for r in capped.rows if idea_key(r["url"]) not in found}
+    reasons = [f"the site cut off {', '.join(cut)}"] if cut else []
+    if outside:
+        reasons.append(f"{len(outside)} ideas are in no sub-category list")
+    return list((found | outside).values()), "; ".join(reasons)
 
 
 def pull(page, directory: Path, requested, restart=False):
@@ -253,20 +359,29 @@ def pull(page, directory: Path, requested, restart=False):
         write_json(manifest, job)
     folder = directory / "checkpoints" / job["id"]
     folder.mkdir(parents=True, exist_ok=True)
-    data = {}
+    data = Pulled()
     for i, name in enumerate(names):
         path = folder / f"{i}.json"
         if path.exists():
             checkpoint = json.loads(path.read_text(encoding="utf-8"))
             if checkpoint["done"]:
                 data[name] = checkpoint["rows"]
+                if checkpoint.get("partial"):
+                    data.partial[name] = checkpoint["partial"]
                 print(f"{name}: resuming with {len(data[name]):,} saved ideas.")
                 continue
         if i:
             controls = filter_options(page)
         try:
             choose(controls, name, page)
-            data[name] = collect(page, name, path)
+            try:
+                data[name] = collect(page, name, path)
+            except Capped as exc:
+                data[name], reason = split(page, name, exc, folder / str(i))
+                if reason:
+                    data.partial[name] = reason
+                write_json(path, {"done": True, "rows": data[name], "partial": reason})
+                print(f"{name}: {len(data[name]):,} ideas in all" + (f". PARTIAL: {reason}." if reason else "."), flush=True)
         except Incomplete as exc:
             raise Incomplete(f"{name} incomplete. {exc} Rerun the same command to resume.") from exc
     return data

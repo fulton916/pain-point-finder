@@ -20,6 +20,8 @@ try:
 except ImportError:
     sync_playwright = None
 
+LIMIT_TEXT = "Showing the first 2,000 records. Refine your search to see more results."  # the site's words, 2026-12-21
+
 
 @unittest.skipUnless(sync_playwright and os.getenv("PPF_TEST_IDEAS_BROWSER"), "opt-in simulated Chrome tests")
 class OfflineChrome(unittest.TestCase):
@@ -123,9 +125,9 @@ class OfflineChrome(unittest.TestCase):
         self.html = self.html.replace("This is the sample", "Try again later. Showing the first result. This is the sample")
         self.assertEqual(len(browser.pull(self.page, self.directory, ["Sales"])["Sales"]), 4)
 
-    def test_limit_message_from_the_site_stops_the_pull(self):
+    def test_too_many_requests_stops_the_pull(self):
         self.html = self.html.replace("<main>", "<main><p>Too many requests</p>")
-        with self.assertRaisesRegex(browser.Incomplete, "reported a limit"):
+        with self.assertRaisesRegex(browser.Incomplete, "too many requests"):
             browser.pull(self.page, self.directory, ["Sales"])
 
     def test_one_idea_without_a_category_is_saved_with_it_empty(self):
@@ -142,6 +144,43 @@ class OfflineChrome(unittest.TestCase):
         self.html = self.html.replace("${select.value} - Accounts", "Service - Accounts")
         with self.assertRaisesRegex(browser.Incomplete, "Timed out"):
             browser.pull(self.page, self.directory, ["Sales"])
+
+    def test_a_list_over_the_site_limit_is_read_through_filtered_addresses(self):
+        # 5 Accounts and 6 Leads. The page shows at most 4 per list and keeps its filters in its address.
+        script = """
+          const all = [...Array(11).keys()].map(i => ({i, sub: i < 5 ? "Accounts" : "Leads"}));
+          const q = () => new URLSearchParams(location.hash.slice(1));
+          let list = [];
+          next = () => {
+            const start = target.children.length, end = Math.min(start + 2, list.length, 4);
+            for (const {i, sub} of list.slice(start, end)) {
+              const host = document.createElement("section");
+              host.innerHTML = `<h3><a href="/s/idea/a0B${String(i).padStart(12, "0")}AAA">Test idea ${i}</a></h3>
+                <span>Sales - ${sub}</span><span>Posted 3/${i + 1}/2020 by Test Person</span><b>${i * 10}</b>
+                <span>Points</span><span>Open</span><span>Submitted</span>`;
+              target.appendChild(host);
+            }
+            const cut = end === 4 && list.length > 4;
+            document.getElementById("summary").textContent = "Showing results 1-" + end + (cut ? " LIMIT_TEXT" : "");
+            more.hidden = end >= list.length;
+          };
+          const load = () => {
+            const subs = q().get("categories").split(",").map(c => c.split("|")[1]);
+            list = all.filter(r => subs.includes(r.sub.toLowerCase()));
+            if (q().get("sortOrder") !== "asc") list.reverse();
+            target.replaceChildren(); next();
+          };
+          select.onchange = () => { location.hash = "t=All&categories=sales%7Caccounts%2Csales%7Cleads"; load(); };
+          more.onclick = () => setTimeout(next, 40);
+          if (q().get("categories")) load();
+        """
+        self.html = self.html.replace("  </script>", script.replace("LIMIT_TEXT", LIMIT_TEXT) + "</script>")
+        data = browser.pull(self.page, self.directory, ["Sales"])
+        self.assertEqual(len({r["url"] for r in data["Sales"]}), 11)
+        self.assertEqual(data.partial, {})
+        with patch.object(browser, "open_list", side_effect=AssertionError("read a finished list again")), \
+                patch.object(browser, "filter_options", return_value={"Sales": None}):
+            self.assertEqual(browser.pull(self.page, self.directory, ["Sales"]), data)
 
     def test_over_5000_cards(self):
         self.html = self.html.replace("const size", "window.testSize=5001; window.testStep=5000; const size")
