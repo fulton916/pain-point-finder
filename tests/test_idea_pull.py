@@ -85,12 +85,12 @@ class Pull(unittest.TestCase):
         return code, out.getvalue()
 
     def full(self):
-        return {int(r["url"][-15:-3]) for r in ie.read_rows(self.db) if r["text_status"] == ie.FULL}
+        return {int(r["url"][-15:-3]) for r in ie.read_rows(self.db) if r["text_status"] == ie.PAGE}
 
     def test_one_command_gets_the_list_and_every_text(self):
-        site = Site([card(1), card(2), dict(card(3), text="Short.", text_status=ie.FULL)])
+        site = Site([card(1), card(2), dict(card(3), text=LONG, text_status=ie.FULL)])
         code, out = self.run_on(site, "pull", "Slack")
-        self.assertEqual((code, site.opened, self.full()), (0, [1, 2], {1, 2, 3}))
+        self.assertEqual((code, site.opened, self.full()), (0, [1, 2], {1, 2}))
         self.assertIn("Slack: 3 ideas saved, 3 with full text, 0 left.", out)
         self.assertIn("3 new ideas, 2 full texts", out)
         self.assertNotIn("Agents need", out)
@@ -181,8 +181,8 @@ class Pull(unittest.TestCase):
         self.assertEqual(site.chromes, 0)
 
     def test_status_shows_done_and_left_per_category(self):
-        ie.save_rows(self.db, [card(1), dict(card(2), text_status=ie.FULL), card(3, "Service - Knowledge"),
-                               card(4, "Service - Mobile"), dict(card(5, ""), text="", text_status="")])
+        ie.save_rows(self.db, [card(1), dict(card(2), text="Short.", text_status=ie.PAGE), card(3, "Service - Knowledge"),
+                               dict(card(4, "Service - Mobile"), text="Short.", text_status=ie.FULL), dict(card(5, ""), text="", text_status="")])
         code, out = self.run_on(Site([]), "status")
         table = {line[:14].strip(): line[14:].split()[:3] for line in out.splitlines()[1:]}
         self.assertEqual((code, table), (0, {"Slack": ["2", "1", "1"], "Service": ["2", "0", "2"],
@@ -193,6 +193,29 @@ class Pull(unittest.TestCase):
         for words in (["pull"], ["pull", "Slack", "--hours", "0"], ["refresh", "--hours", "2"], ["status", "--restart"]):
             with self.subTest(words), self.assertLogs("ppf", "ERROR"):
                 self.assertEqual(self.run_on(Site([]), *words)[0], 2)
+
+
+class Texts(unittest.TestCase):
+    def test_a_short_list_text_is_opened_and_never_replaces_the_page_text(self):
+        row = {"text": "Please do!", "text_status": ie.FULL}
+        self.assertFalse(review.has_text(row))
+        page = f"{LONG}\nPlease do!"
+        ie.keep_text(row, page, ie.PAGE)
+        for text, state in (("Please do!", ie.FULL), (page[:200] + "...", ie.CUT_OFF), (" ".join(page.split()), ie.FULL)):
+            ie.keep_text(row, text, state)
+            self.assertEqual(row, {"text": page, "text_status": ie.PAGE})
+        ie.keep_text(row, page + " Edited.", ie.PAGE)
+        self.assertIn("Edited", row["text"])
+
+    def test_a_short_idea_is_done_once_its_page_was_read(self):
+        row = {"text": "Please do!", "text_status": ie.FULL}
+        ie.keep_text(row, "Please do!", ie.PAGE)
+        self.assertTrue(review.has_text(row))
+
+    def test_a_text_the_extension_saved_from_the_page_survives_a_list(self):
+        row = {"text": LONG, "text_status": ie.FULL}
+        ie.keep_text(row, "Please do!", ie.FULL)
+        self.assertEqual(row["text"], LONG)
 
 
 class Names(unittest.TestCase):

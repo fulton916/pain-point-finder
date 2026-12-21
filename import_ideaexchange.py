@@ -77,6 +77,10 @@ OLD_EXPORT_COLUMNS = ["title", "url", "points", "status", "substatus", "posted_d
 EXPORT_COLUMNS = OLD_EXPORT_COLUMNS + TEXT_COLUMNS
 LIST_COLUMNS = REQUIRED_COLUMNS + OPTIONAL_COLUMNS + TEXT_COLUMNS
 FULL, CUT_OFF = "full", "cut off"
+# Read from the idea's own page by `ideas pull` (issue #120). A list text marked "full" is short enough not to be cut,
+# but it is often the idea's last paragraph only: 7 of 9 checked on 2026-12-21 were.
+PAGE = "full page"
+LIST_CHARS = 203  # the longest text a list shows: 200 characters and "..."
 EXPORT_GLOB = "ideaexchange-export-*.csv"
 POOL_SIZE = "48,803"  # ideas on the site, counted 2026-12-17 (docs/sources.md)
 IDEA_URL = re.compile(r"^https://ideas\.salesforce\.com/s/idea/([a-zA-Z0-9]{15,18})(?=[/?#]|$)")
@@ -327,14 +331,24 @@ def idea_key(url: str) -> str:
     return m.group(1)[:15] if m else (url or "").strip()
 
 
+def whole_text(text: str, status: str) -> bool:
+    """Whether this is known to be all of the idea: `ideas pull` read its page, or it is a text saved in full that is
+    longer than any list shows, so the extension took it from the idea's page."""
+    return status == PAGE or (status == FULL and len(" ".join((text or "").split())) > LIST_CHARS)
+
+
 def keep_text(row: dict, text: str, status: str = "") -> None:
-    """Put a newly read idea text into the row (issue #118). An empty text changes nothing, a cut-off text never
-    replaces a full one, and the same words without their line breaks don't replace the text that has them.
+    """Put a newly read idea text into the row (issue #118). An empty text changes nothing, a text from a
+    list never replaces a whole one, nor a cut-off text a full one, and the same words without their line breaks
+    don't replace the text that has them.
     Without a status, a text that ends in "..." is taken as cut off, as in extension/extract.js."""
     text = (text or "").strip()
-    old = row.get("text") or ""
-    status = status if status in (FULL, CUT_OFF) else CUT_OFF if text.endswith(("...", "\u2026")) else FULL
-    if not text or (old and row.get("text_status") == FULL and (status == CUT_OFF or old.split() == text.split())):
+    old, was = row.get("text") or "", row.get("text_status") or ""
+    status = status if status in (PAGE, FULL, CUT_OFF) else CUT_OFF if text.endswith(("...", "\u2026")) else FULL
+    if not text:
+        return
+    if old and (whole_text(old, was) and not whole_text(text, status) or was == FULL and status == CUT_OFF
+                or was in (FULL, PAGE) and status != PAGE and old.split() == text.split()):
         return
     row["text"], row["text_status"] = text, status
 
@@ -342,7 +356,7 @@ def keep_text(row: dict, text: str, status: str = "") -> None:
 def preview(text: str) -> str:
     """The text as the list page shows it: one line, 200 characters and "..." when it is longer."""
     line = " ".join((text or "").split())
-    return line if len(line) <= 203 else line[:200] + "..."
+    return line if len(line) <= LIST_CHARS else line[:200] + "..."
 
 
 def merge_rows(rows: list[dict], exported: list[dict]) -> tuple[list[dict], int, int]:
@@ -406,12 +420,13 @@ def save_rows(path: Path, rows: list[dict]) -> None:
 
 
 def save_idea(path: Path, url: str, card: dict) -> None:
-    """Put what one idea's own page says into the list, at once. An idea whose page holds no text counts as full:
+    """Put what one idea's own page says into the list, at once. An idea whose page holds no text is done too:
     there is nothing more to read. The page's category is used only when the list has none."""
     def edit(row):
-        row = merge_rows([row], [{**card, "category": "" if row.get("category") else card["category"]}])[0][0]
+        row = merge_rows([row], [{**card, "text_status": PAGE,
+                                  "category": "" if row.get("category") else card["category"]}])[0][0]
         if not card["text"] and not row.get("text"):
-            row["text_status"] = FULL
+            row["text_status"] = PAGE
         return row
 
     if path.suffix == idea_db.SUFFIX:

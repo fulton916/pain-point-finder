@@ -486,8 +486,8 @@ Tell Claude "pull Slack", or type it yourself. Save and close the workbook first
 .\.venv\Scripts\python.exe ppf.py ideas pull "Service - Knowledge" --hours 2
 ```
 
-- `status` works offline. For each category it shows the ideas saved, how many have their full text and how many are left. With a category name it lists the sub-categories.
-- `pull` takes one category or one sub-category. It reads the list as `refresh` does, then opens each idea whose text is missing or cut off, most points first, and saves the full text. It waits at least 3 seconds before each page. It saves no names and no comments.
+- `status` works offline. For each category it shows the ideas saved, how many have their full text (read from the idea's own page) and how many are left. With a category name it lists the sub-categories.
+- `pull` takes one category or one sub-category. It reads the list as `refresh` does, then opens each idea whose own page has not been read yet, most points first, and saves the full text. That includes ideas with a short text from the list, because the list often shows only one paragraph. One idea takes about 8 seconds (measured 2026-12-21), so 150 ideas take about 20 minutes. It waits at least 3 seconds before each page. It saves no names and no comments.
 - Every text is saved at once. After a stop, run the same command again: finished ideas are not opened again, and a list read in the last 24 hours is not read again. `--restart` reads the list again.
 - `--hours 2` ends the run after about two hours. Without it the run goes on until the category is done.
 - If Chrome hangs or closes, the command restarts it and goes on. It gives up after 3 tries in a row without progress. If the site refuses or says there are too many requests, it stops at once and tries nothing again. Wait before you run it again.

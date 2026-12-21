@@ -137,7 +137,7 @@ def text_note(idea):
     """Whether the saved text is the whole idea, and whether the printed one is shorter than the saved one."""
     if not idea["text"]:
         return "No text saved"
-    note = {ie.FULL: "Full text", ie.CUT_OFF: "Text cut off by the site's list"}.get(idea["text_status"], "Text, not known if full")
+    note = {ie.PAGE: "Full text", ie.FULL: "Full text", ie.CUT_OFF: "Text cut off by the site's list"}.get(idea["text_status"], "Text, not known if full")
     return note + (f", part of {idea['text_chars']:,} saved characters" if idea["text_shortened"] else "")
 
 
@@ -292,7 +292,7 @@ def list_read(state, name):
 
 
 def has_text(row):
-    return row.get("text_status") == ie.FULL
+    return ie.whole_text(row.get("text") or "", row.get("text_status") or "")
 
 
 def status(cfg, local, name=""):

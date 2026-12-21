@@ -175,6 +175,7 @@ def add_parser(page):
 
 def filter_options(page):
     """Return display labels and their controls on a fresh unfiltered page (native or Lightning)."""
+    page.wait_for_timeout(DELAY * 1000)
     open_list(page)
     native = page.get_by_role("combobox", name=CATEGORY)
     group = page.get_by_role("group", name=CATEGORY)
@@ -219,6 +220,7 @@ def filter_options(page):
 def choose(controls, name, page):
     if name not in controls:
         raise Incomplete(f"Category disappeared from the page: {name}")
+    page.wait_for_timeout(DELAY * 1000)
     select, option, index = controls[name]
     if select is not None:
         select.select_option(index=index)
@@ -504,11 +506,9 @@ def pull(page, directory: Path, requested, restart=False):
                 print(f"{name}: resuming with {len(data[name]):,} saved ideas.")
                 continue
         if i:
-            page.wait_for_timeout(DELAY * 1000)
             controls = filter_options(page)
         category, _, area = (name, "", "") if name in controls else name.partition(" - ")
         try:
-            page.wait_for_timeout(DELAY * 1000)
             choose(controls, category, page)
             if area:
                 try:
