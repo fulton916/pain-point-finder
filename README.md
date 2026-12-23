@@ -391,7 +391,7 @@ For IdeaExchange, make a file `data/ideaexchange.csv` with these columns (the fi
 title,url,points,votes,status,posted_date,comments,substatus
 ```
 
-Four more columns are optional: `category`, `votes_estimated` (`yes` when the votes are points / 10), `text` (what the idea says) and `text_status` (`full` or `cut off`). You don't need to type ideas by hand: see "Add ideas with the Chrome extension" below.
+Four more columns are optional: `category`, `votes_estimated` (`yes` when the votes are points / 10), `text` (what the idea says) and `text_status` (`full page` when read from the idea's own page, `list` or `cut off` when it comes from a list page; older files say `full`). You don't need to type ideas by hand: see "Add ideas with the Chrome extension" below.
 
 One idea per line. `votes` is the score: the vote count shown on the idea's own page (roughly 1 vote = 10 points; the site's count is not exactly points / 10). `status` is the main status the site shows (Open, In Development, Delivered, Archived); it drives the ranking through `scoring.status_weights`, where Delivered, Archived and Not Planned count a quarter. `substatus` is the site's second status line (Partial, Not Planned, Complete, Building, Submitted, Never, On Roadmap, Beta Testing); it is printed under the row and never changes the weight. The column may be left out of an older file. Leave a cell empty if the site does not show it.
 
@@ -428,7 +428,7 @@ Put the words in one pair of quotes. An idea matches when every word is in its t
 
 You can leave the words out when you give a filter. A name you type in part works too, and a name that fits nothing prints the ones you can choose from.
 
-Each idea says **Full text**, **Text cut off by the site's list** (the site's list page shows only the first 200 characters) or **No text saved**. To get the rest, pull its category (see [Pull one category with the full text](#pull-one-category-with-the-full-text)) or save one idea from its own page (see "Add ideas with the Chrome extension").
+Each idea says **Full text** (read from the idea's own page), **Text cut off by the site's list** (the site's list page shows only the first 200 characters), **Text from the site's list, may be only a part** (a short list text: the list often shows a later paragraph instead of the start, so it is not the whole idea) or **No text saved**. To get the rest, pull its category (see [Pull one category with the full text](#pull-one-category-with-the-full-text)) or save one idea from its own page (see "Add ideas with the Chrome extension").
 
 **Where the ideas are.** The full list is one SQLite file, `data/ideaexchange.db`, on this PC only. Until issue #119 it was `data/ideaexchange_local.csv`. The first command that needs the list builds the database from that file, checks that every row is the same, and moves the old file to `data/ideaexchange/backup/`. You do nothing.
 
@@ -519,14 +519,14 @@ Export a page:
 4. Wait while it loads (about 5 seconds per 50 ideas). You can close the popup: the file still saves. **Stop and save what is loaded** ends early. If the list runs out first, it saves what there is and says so.
 5. The file `ideaexchange-export-<date>-<time>.csv` goes to your Downloads folder. Leave its name as it is.
 
-The file has each idea's text, but the list page shows only its first 200 characters. The `text_status` column says `cut off` when there is more and `full` when that is all of it. A short text whose author ended it with "..." is marked `cut off` too, because the page looks the same.
+The file has each idea's text as the list page shows it: at most 200 characters, and often a later paragraph instead of the start. The `text_status` column says `cut off` when the list ended the text with "..." and `list` when it did not. Neither is the whole idea: only the idea's own page has all of it (issue #150). A short text whose author ended it with "..." is marked `cut off` too, because the page looks the same.
 
 Save one idea with its full text:
 
 1. Open the idea's own page and wait until its text shows.
 2. Click the extension, then **Save this idea**.
 
-The popup says how many characters it saved. The file has the title, link, category, status, points, posted date and full text. Names, comments and Salesforce's update are left out.
+The popup says how many characters it saved. Its `text_status` is `full page`. The file has the title, link, category, status, points, posted date and full text. Names, comments and Salesforce's update are left out.
 
 After you change the extension's files, open `chrome://extensions` and click its reload arrow.
 

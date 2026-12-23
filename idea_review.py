@@ -26,6 +26,7 @@ from idea_workbook import publish, runtime
 
 WORKBOOK = "IdeaExchange.xlsx"
 MAX_STALLS = 3  # Chrome restarts in a row without one idea or list read before a pull gives up
+LIST_NOTE = "Text from the site's list, may be only a part"
 TEXT_CHARS = 240  # how much of an idea's text a search prints without --full
 
 
@@ -120,7 +121,8 @@ def find_ideas(cfg, query, categories=(), subcategories=(), statuses=(), limit=2
             "status": ie.shown_status(r), "substatus": r["substatus"],
             "category": parts(r)[0], "subcategory": parts(r)[1], "posted_date": r["posted_date"],
             "matched_in": r["matched_in"],
-            "text_status": r["text_status"], "text_chars": len(r["text"]), "text": r["text"]})
+            "text_status": r["text_status"], "text_whole": ie.whole_text(r["text"], r["text_status"]),
+            "text_chars": len(r["text"]), "text": r["text"]})
     order = [idea_db.TITLE, idea_db.TEXT, idea_db.PART]
     ideas.sort(key=lambda i: (order.index(i["matched_in"]), -(i["votes"] or 0), i["url"]))
     shown = ideas[:limit]
@@ -137,7 +139,9 @@ def text_note(idea):
     """Whether the saved text is the whole idea, and whether the printed one is shorter than the saved one."""
     if not idea["text"]:
         return "No text saved"
-    note = {ie.PAGE: "Full text", ie.FULL: "Full text", ie.CUT_OFF: "Text cut off by the site's list"}.get(idea["text_status"], "Text, not known if full")
+    # Only a text read from the idea's own page is called full: a short list text is often a later paragraph (#150).
+    note = ("Full text" if idea["text_whole"] else
+            {ie.CUT_OFF: "Text cut off by the site's list", ie.FULL: LIST_NOTE, ie.LIST: LIST_NOTE}.get(idea["text_status"], "Text, not known if full"))
     return note + (f", part of {idea['text_chars']:,} saved characters" if idea["text_shortened"] else "")
 
 

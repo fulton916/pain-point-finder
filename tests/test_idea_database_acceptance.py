@@ -45,7 +45,7 @@ def idea(n, title, text="", status="Open", sub="Submitted", category="Sales - Ac
                 votes=votes or (str(int(points) // 10) if points else ""),
                 votes_estimated=("" if votes else "yes") if estimated is None else estimated,
                 status=status, substatus=sub, category=category, posted_date="2012-09-18", comments="",
-                text=text, text_status=("full" if text_status is None else text_status) if text else "")
+                text=text, text_status=("full page" if text_status is None else text_status) if text else "")
 
 
 def number(found):
@@ -233,7 +233,7 @@ class ResultsSayIfTheTextIsFullOrCutOffAndLongTextIsShortened(Base):
     def setUp(self):
         super().setUp()
         self.save([
-            idea(1, "Full idea", "A short whole text about zebras.", text_status="full"),
+            idea(1, "Full idea", "A short whole text about zebras.", text_status="full page"),
             idea(2, "Cut idea", "The list page showed this much of zebras and then...", text_status="cut off"),
             idea(3, "Long idea", self.LONG, text_status="full"),
             idea(4, "No text idea about zebras", ""),
@@ -246,7 +246,7 @@ class ResultsSayIfTheTextIsFullOrCutOffAndLongTextIsShortened(Base):
 
     def test_json_says_full_or_cut_off_for_every_idea(self):
         ideas = self.by_number()
-        self.assertEqual(ideas[1]["text_status"], "full")
+        self.assertEqual(ideas[1]["text_status"], "full page")
         self.assertEqual(ideas[2]["text_status"], "cut off")
         self.assertEqual(ideas[5]["text_status"], "")
         self.assertEqual(ideas[4]["text"], "")
@@ -258,6 +258,8 @@ class ResultsSayIfTheTextIsFullOrCutOffAndLongTextIsShortened(Base):
         self.assertIn("Text cut off by the site's list", out)
         self.assertIn("No text saved", out)
         self.assertIn("Text, not known if full", out)
+        # A short text marked "full" before #150 came from the list and is often a later paragraph only.
+        self.assertIn("Text from the site's list, may be only a part: line one", out)
 
     def test_long_text_is_shortened_and_says_so(self):
         long = self.by_number()[3]
@@ -295,6 +297,7 @@ class ResultsSayIfTheTextIsFullOrCutOffAndLongTextIsShortened(Base):
         snippets = {r["title"]: r["snippet"] for r in json.loads(out)["rows"]}
         self.assertIn("text: full", snippets["Full idea"])
         self.assertIn("text: cut off", snippets["Cut idea"])
+        self.assertIn("text: from the list, may be a part", snippets["Multiline"])
         self.assertNotIn("text:", snippets["No text idea about zebras"])
 
 

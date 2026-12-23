@@ -98,7 +98,7 @@ A search source is a module with `SOURCE`, `KIND` (one of `common.KINDS`, issue 
 
 ## IdeaExchange CSV columns
 
-`title, url, points, votes, status, posted_date, comments, substatus, category, votes_estimated, text, text_status` (the last five optional; `text_status` is `full` or `cut off`, issue #118; `votes_estimated` is `yes` when votes is points / 10, from a list export, issue #102)
+`title, url, points, votes, status, posted_date, comments, substatus, category, votes_estimated, text, text_status` (the last five optional; `text_status` is `full page`, `list` or `cut off`, older files `full`, issues #118, #150; `votes_estimated` is `yes` when votes is points / 10, from a list export, issue #102)
 
 Use `votes` as the score. The estimate uses 1 vote = 10 points. `status` controls weighting. Show `substatus` in the body. Search treats Delivered with substatus Partial as Partial.
 

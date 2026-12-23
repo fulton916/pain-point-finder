@@ -105,8 +105,9 @@ var ideaExport = (() => {
   }
 
   // The list cuts long text at 200 characters and adds "..." (checked 2026-12-21). A short text whose author
-  // ended it with "..." looks the same, so it is marked cut off too: never call a cut text full.
-  const textStatus = (text) => (!text ? "" : /(\.\.\.|\u2026)$/.test(text) ? "cut off" : "full");
+  // ended it with "..." looks the same, so it is marked cut off too: never call a cut text full. A text without
+  // "..." is "list", not full: the list often shows a later paragraph instead of the start (issue #150).
+  const textStatus = (text) => (!text ? "" : /(\.\.\.|\u2026)$/.test(text) ? "cut off" : "list");
 
   // `withPageText` adds the page's own words, for the browser refresh.
   function extractPage(doc, withPageText = false) {
@@ -214,7 +215,7 @@ var ideaExport = (() => {
       substatus: known(SUBSTATUSES, say(".status-container .secondary")),
       posted_date: parseDate(say(".posted-date")),
       category: category ? textsOf(category).filter((t) => t !== "/").join(" - ") : "",
-      text, text_status: text ? "full" : "",
+      text, text_status: text ? "full page" : "", // read from the idea's own page (issue #150)
     };
   }
 

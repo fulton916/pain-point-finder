@@ -315,7 +315,7 @@ class ExtensionTests(unittest.TestCase):
             ("5", "0", "Open", "Not Planned", "2020-02-02", "")])
         self.assertEqual(rows[0]["title"], 'Made-up: sort the sock drawer, "by color"')
         self.assertEqual(rows[1]["title"], "=Made-up title that starts like a formula")
-        self.assertEqual([r["text_status"] for r in rows], ["full", "full", "cut off", "full", "full"])
+        self.assertEqual([r["text_status"] for r in rows], ["list", "list", "cut off", "list", "list"])
         self.assertTrue(rows[0]["text"].startswith("I have 12 points to make"))
         self.assertTrue(rows[2]["text"].startswith("-- cut") and rows[2]["text"].endswith("..."), "the text or its first sign was lost")
         # An idea page (issue #118): one click saves that idea with its full text, and nothing people wrote under it.
@@ -324,7 +324,7 @@ class ExtensionTests(unittest.TestCase):
             "title": "Made-up: sort the sock drawer", "url": BASE + "a0BMADEUP000001AAA", "points": "64360",
             "status": "Delivered", "substatus": "Complete", "posted_date": "2007-01-24", "category": "Sales - Socks & Drawers",
             "text": "- Today every sock is on its own.\nSorting takes, by hand, an hour.\n"
-                    + "Please add a sort button. " * 11 + "Please add a sort button.\nby color\nby size", "text_status": "full"}])
+                    + "Please add a sort button. " * 11 + "Please add a sort button.\nby color\nby size", "text_status": "full page"}])
         for private in ("Person", "I want this", "Not planned this year"):
             self.assertNotIn(private, idea_csv)
         self.assertRegex(got["idea"]["name"], r"^ideaexchange-export-\d{4}-\d\d-\d\d-\d{6}\.csv$")
