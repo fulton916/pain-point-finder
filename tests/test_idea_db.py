@@ -31,7 +31,7 @@ def idea(n, title, text="", status="Open", sub="Submitted", category="Sales - Ac
     return dict(title=title, url=f"https://ideas.salesforce.com/s/idea/a0B{n:012}AAA", points=points,
                 votes=votes or str(int(points) // 10), votes_estimated="" if votes else "yes", status=status, substatus=sub,
                 category=category, posted_date="2012-09-18", comments="",
-                text=text, text_status=("full" if full else "cut off") if text else "")
+                text=text, text_status=("full page" if full else "cut off") if text else "")
 
 
 IDEAS = [

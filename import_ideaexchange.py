@@ -9,7 +9,8 @@ We do not scrape IdeaExchange. You make data/ideaexchange.csv yourself with thes
 
 1 vote = 10 points on IdeaExchange. `votes` is the score. If a row has points but no votes,
 votes is derived as points / 10 and the row is logged, so nothing is silently guessed.
-Optional columns `text` and `text_status` (full or cut off) hold what the idea says (issue #118).
+Optional columns `text` and `text_status` (full page, list or cut off; full from older exports) hold what the idea
+says (issues #118, #150).
 Optional columns from the Chrome extension's list exports (issue #102, extension/): `category`, and
 `votes_estimated` (yes when votes is points / 10, because the list page shows no vote count).
 `substatus` is optional (issue #31): the site's second status line (Partial, Not Planned, Complete,
@@ -70,16 +71,18 @@ MATCH_WORDS_LABEL = "IdeaExchange"
 REQUIRED_COLUMNS = ["title", "url", "points", "votes", "status", "posted_date", "comments"]
 OPTIONAL_COLUMNS = ["substatus", "category", "votes_estimated"]
 # What the Chrome extension writes (extension/extract.js COLUMNS), and the files it makes.
-# `text_status` says whether `text` is the whole idea ("full", from an idea page or a short list text) or the
-# list's first 200 characters ("cut off"). Exports made before issue #118 have no text columns.
+# `text_status` says where `text` came from: the idea's own page ("full page"), a list text short enough to show
+# whole ("list", issue #150) or the list's first 200 characters ("cut off"). Exports before #150 wrote "full" for
+# both an idea page and a short list text. Exports made before issue #118 have no text columns.
 TEXT_COLUMNS = ["text", "text_status"]
 OLD_EXPORT_COLUMNS = ["title", "url", "points", "status", "substatus", "posted_date", "category"]
 EXPORT_COLUMNS = OLD_EXPORT_COLUMNS + TEXT_COLUMNS
 LIST_COLUMNS = REQUIRED_COLUMNS + OPTIONAL_COLUMNS + TEXT_COLUMNS
 FULL, CUT_OFF = "full", "cut off"
-# Read from the idea's own page by `ideas pull` (issue #120). A list text marked "full" is short enough not to be cut,
-# but it is often the idea's last paragraph only: 7 of 9 checked on 2026-12-21 were.
-PAGE = "full page"
+# Read from the idea's own page, by `ideas pull` (issue #120) or the extension (#150). A list text with no "..." is
+# short enough not to be cut, but it is often the idea's last paragraph only: 7 of 9 checked on 2026-12-21 were.
+# So it is "list" (#150), never whole; older exports marked it "full".
+PAGE, LIST = "full page", "list"
 LIST_CHARS = 203  # the longest text a list shows: 200 characters and "..."
 EXPORT_GLOB = "ideaexchange-export-*.csv"
 POOL_SIZE = "48,803"  # ideas on the site, counted 2026-12-17 (docs/sources.md)
@@ -332,9 +335,19 @@ def idea_key(url: str) -> str:
 
 
 def whole_text(text: str, status: str) -> bool:
-    """Whether this is known to be all of the idea: `ideas pull` read its page, or it is a text saved in full that is
-    longer than any list shows, so the extension took it from the idea's page."""
+    """Whether this is known to be all of the idea: it was read from the idea's page ("full page", by `ideas pull` or
+    the extension since #150), or it is an older "full" text longer than any list shows, so the extension took it from
+    the idea's page. A short "full" or a "list" text is never whole (issue #150)."""
     return status == PAGE or (status == FULL and len(" ".join((text or "").split())) > LIST_CHARS)
+
+
+def text_label(text: str, status: str) -> str:
+    """How a search names a saved text, short (issue #150): only a text read from the idea's page is full."""
+    if whole_text(text, status):
+        return "full"
+    if status == CUT_OFF:
+        return CUT_OFF
+    return "from the list, may be a part" if status in (FULL, LIST) else "not known if full"
 
 
 def keep_text(row: dict, text: str, status: str = "") -> None:
@@ -344,11 +357,11 @@ def keep_text(row: dict, text: str, status: str = "") -> None:
     Without a status, a text that ends in "..." is taken as cut off, as in extension/extract.js."""
     text = (text or "").strip()
     old, was = row.get("text") or "", row.get("text_status") or ""
-    status = status if status in (PAGE, FULL, CUT_OFF) else CUT_OFF if text.endswith(("...", "\u2026")) else FULL
+    status = status if status in (PAGE, FULL, LIST, CUT_OFF) else CUT_OFF if text.endswith(("...", "\u2026")) else FULL
     if not text:
         return
-    if old and (whole_text(old, was) and not whole_text(text, status) or was == FULL and status == CUT_OFF
-                or was in (FULL, PAGE) and status != PAGE and old.split() == text.split()):
+    if old and (whole_text(old, was) and not whole_text(text, status) or was in (FULL, LIST) and status == CUT_OFF
+                or was in (FULL, LIST, PAGE) and status != PAGE and old.split() == text.split()):
         return
     row["text"], row["text_status"] = text, status
 
@@ -479,7 +492,7 @@ def row_to_record(row: dict[str, str], fetched_at: str, line_no: int) -> dict:
         body = f"{body}; sub-status: {substatus}" if body else f"sub-status: {substatus}"
     if row.get("text"):
         # Early in the body, because ppf.py prints its first 160 characters (search.snippet_chars).
-        text = f"text: {row.get('text_status') or 'not known if full'}"
+        text = f"text: {text_label(row['text'], row.get('text_status') or '')}"
         body = f"{body}; {text}" if body else text
     category = (row.get("category") or "").strip()
     if category:

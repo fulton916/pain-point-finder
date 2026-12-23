@@ -386,19 +386,19 @@ def content(text):
 
 
 LIST_CASES = {  # name -> (card html pieces, expected text, expected status)
-    "exactly200": (content("e" * 200), "e" * 200, "full"),
+    "exactly200": (content("e" * 200), "e" * 200, "list"),
     "cut": (content("c" * 200 + "..."), "c" * 200 + "...", "cut off"),
-    "short": (content("Please add it."), "Please add it.", "full"),
+    "short": (content("Please add it."), "Please add it.", "list"),
     "short_dots": (content("It should just work..."), "It should just work...", "cut off"),
     "none": ("", "", ""),
     "ellipsis_char": (content("Cut here\u2026"), "Cut here\u2026", "cut off"),
-    "csv_chars": (content('He said "hi", then left'), 'He said "hi", then left', "full"),
-    "formula": (content("=SUM(A1)+1 is how it starts"), "=SUM(A1)+1 is how it starts", "full"),
-    "non_english": (content("在庫を並べ替える機能 \U0001F600 العربية"), "在庫を並べ替える機能 \U0001F600 العربية", "full"),
-    "starts_created": (content("Created reports by hand take hours"), "Created reports by hand take hours", "full"),
-    "starts_submitted": (content("Submitted requests by users are slow"), "Submitted requests by users are slow", "full"),
-    "same_as_title": (content("Same words as the title"), "Same words as the title", "full"),
-    "paragraph_outside_container": ("<p>A plain paragraph, outside any box.</p>", "A plain paragraph, outside any box.", "full"),
+    "csv_chars": (content('He said "hi", then left'), 'He said "hi", then left', "list"),
+    "formula": (content("=SUM(A1)+1 is how it starts"), "=SUM(A1)+1 is how it starts", "list"),
+    "non_english": (content("在庫を並べ替える機能 \U0001F600 العربية"), "在庫を並べ替える機能 \U0001F600 العربية", "list"),
+    "starts_created": (content("Created reports by hand take hours"), "Created reports by hand take hours", "list"),
+    "starts_submitted": (content("Submitted requests by users are slow"), "Submitted requests by users are slow", "list"),
+    "same_as_title": (content("Same words as the title"), "Same words as the title", "list"),
+    "paragraph_outside_container": ("<p>A plain paragraph, outside any box.</p>", "A plain paragraph, outside any box.", "list"),
 }
 
 # Texts the list reader drops today: a first word that looks like the poster line, or the title repeated.
@@ -496,7 +496,7 @@ class BrowserTests(unittest.TestCase):
                 self.assertEqual(row["points"], "1234", "the comment's own points were read")
                 self.assertEqual(row["posted_date"], "2007-01-24")
                 self.assertEqual(row["text"], expected)
-                self.assertEqual(row["text_status"], "full" if expected else "")
+                self.assertEqual(row["text_status"], "full page" if expected else "")
                 self.assertRegex(self.got["ideas"][name]["name"], r"^ideaexchange-export-\d{4}-\d\d-\d\d-\d{6}\.csv$")
 
     def test_done2_the_file_has_the_new_header_one_data_row_and_a_bom(self):
@@ -515,7 +515,7 @@ class BrowserTests(unittest.TestCase):
         self.assertTrue(self.read["formula_start"][0]["text"].startswith("=HYPERLINK("))
 
     def test_done2_the_idea_page_text_is_never_marked_cut_off_even_when_it_ends_in_dots(self):
-        self.assertEqual(self.read["ends_in_dots"][0]["text_status"], "full")
+        self.assertEqual(self.read["ends_in_dots"][0]["text_status"], "full page")
 
     def test_done2_an_empty_idea_text_saves_empty_text_and_empty_status(self):
         row = self.read["empty"][0]
@@ -542,7 +542,7 @@ class BrowserTests(unittest.TestCase):
                 ie.merge_exports(local, [Path(self.got["ideas"][n]["path"]) for n in ("mixed", "non_english")])
             row = ie.read_rows(local)[0]
         self.assertEqual((row["text"], row["text_status"], row["votes"], row["votes_estimated"], row["points"]),
-                         (IDEA_CASES["non_english"][1], "full", "88", "", "1234"))
+                         (IDEA_CASES["non_english"][1], "full page", "88", "", "1234"))
 
     # --- the list export ---------------------------------------------------------------------------------------
 

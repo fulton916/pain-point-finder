@@ -242,7 +242,7 @@ class IdeaPage(OfflineChrome):
 
     def test_full_text_without_names_or_comments(self):
         idea = browser.read_idea(self.page, self.URL)
-        self.assertEqual((idea["text_status"], idea["category"], idea["points"]), ("full", "Sales - Socks & Drawers", "64360"))
+        self.assertEqual((idea["text_status"], idea["category"], idea["points"]), ("full page", "Sales - Socks & Drawers", "64360"))
         self.assertTrue(idea["text"].endswith("by size"))
         for word in ("Person", "I want this", "Not planned this year"):
             self.assertNotIn(word, str(idea))

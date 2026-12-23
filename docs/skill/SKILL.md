@@ -113,7 +113,7 @@ D:\Projects\Pain_Point_Finder\.venv\Scripts\python.exe D:\Projects\Pain_Point_Fi
 
 - Use 1 to 3 words. Every word must be in the title or the text. Title matches come first; `found in: part of a title word` ("fault" in "default") is usually noise.
 - Filters: `--category "Sales"`, `--subcategory "Case Management"`, `--status "Not Planned"` (status or sub-status), each repeatable. With a filter the words can be left out. `--format json` for a program.
-- Texts are shortened around the match. Add `--full` only for the few ideas you need to read whole. `Text cut off by the site's list` means the saved text is only the start: say so, and never guess the rest.
+- Texts are shortened around the match. Add `--full` only for the few ideas you need to read whole. `Text cut off by the site's list` means the saved text is only the start, and `Text from the site's list, may be only a part` means it may be a later paragraph only: say so, and never guess the rest. Only `Full text` is the whole idea. In `ppf.py search` the same shows as `text: cut off` or `text: from the list, may be a part`.
 
 The saved ideas are about half of the site. So for **every question about Salesforce**, whatever the intent and even when the header says `ideaexchange skipped`, also look for ideas with your own web search tool. The user does nothing for this step.
 
