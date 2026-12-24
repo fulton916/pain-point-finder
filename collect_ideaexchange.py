@@ -399,8 +399,10 @@ def check_end(state, count, clicked):
         raise Capped(state.get("rows", []) or [None] * count)
 
 
-def collect(page, name, path, part=""):
-    """One accumulated list. On resume replay View more until the previously saved IDs are covered."""
+def collect(page, name, path, part="", enough=None):
+    """One accumulated list. On resume replay View more until the previously saved IDs are covered.
+    `enough(rows)` says that the rest of the list is not needed (issue #159): the list then stops there like one the
+    site cut off, so a rerun does not read it again."""
     prior = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     if prior.get("done"):
         return prior["rows"]
@@ -440,6 +442,11 @@ def collect(page, name, path, part=""):
                     print(f"{name}{part}: {len(gaps)} of {len(rows):,} ideas have no category, status or points on the page. "
                           "Saved with that field empty: " + ", ".join(sorted(gaps)))
                 return rows
+        # On a rerun only once the saved ideas are back, so a list that changed meanwhile is still found out.
+        if enough and saved.issubset(ids) and enough(rows):
+            print(f"{name}{part}: the two lists meet at {len(rows):,} ideas, so the rest is not read.", flush=True)
+            write_json(path, {"done": False, "capped": True, "rows": rows, "address": page.url})
+            raise Capped(rows, page.url)
         check_time()
         page.wait_for_timeout(DELAY * 1000)
         previous = len(rows)
@@ -457,8 +464,19 @@ def ends_meet(high, low, value):
     return bool(high and low) and high[0] > high[-1] and low[0] < low[-1] and min(high) < max(low)
 
 
+def met_early(high, low, value):
+    """Whether the second list, still being read, already meets the first (issue #159). A list that is not read to its
+    end proves less, so more is asked than of two whole lists: every value of both must be in order, not only the
+    first and last, and each list must start beyond the other's values. A sort the site ignored fails this, and the
+    list is then read on to its end or the limit."""
+    up, down = ([v for v in map(value, rows) if v is not None] for rows in (low, high))
+    return (ends_meet(high, low, value) and all(a <= b for a, b in zip(up, up[1:]))
+            and all(a >= b for a, b in zip(down, down[1:])) and up[0] <= min(down) and down[0] >= max(up))
+
+
 def read_part(page, name, stem: Path, category, statuses="", sorts=("points",), part=""):
-    """One filtered list, from both ends when the site cuts it off: (rows, whether that is all of them)."""
+    """One filtered list, from both ends when the site cuts it off: (rows, whether that is all of them). The second
+    list, lowest first, stops at the batch where it meets the first (issue #159): what follows is in the first."""
     found = {}
     for field in sorts:
         ends = []
@@ -469,8 +487,10 @@ def read_part(page, name, stem: Path, category, statuses="", sorts=("points",), 
                 page.wait_for_timeout(DELAY * 1000)
                 open_list(page, f"#t=All&sortField={field}&sortOrder={order}&categories={quote(category)}"
                           + (f"&statuses={quote(statuses)}" if statuses else ""))
+            # Only the second list can meet another one.
+            met = (lambda low, high=ends[0], value=SORTS[field]: met_early(high, low, value)) if ends else None
             try:
-                rows, whole = collect(page, name, path, part), True
+                rows, whole = collect(page, name, path, part, met), True
             except Capped as exc:
                 rows, whole = exc.rows, False
             found.update((idea_key(r["url"]), r) for r in rows)

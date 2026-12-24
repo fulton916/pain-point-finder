@@ -101,7 +101,7 @@ class Reading(unittest.TestCase):
     def test_blocked_split_is_not_turned_into_a_partial_category(self):
         calls = []
 
-        def collect(page, name, path, part=""):
+        def collect(page, name, path, part="", enough=None):
             calls.append(path.name)
             if len(calls) == 1:
                 raise collector.Capped([card(1)], "#categories=platform%7Clists")
@@ -173,7 +173,7 @@ class PullShape(unittest.TestCase):
     def test_categories_under_the_limit_are_never_split_and_have_no_partial_entry(self):
         opened = []
 
-        def collect(page, name, path, part=""):
+        def collect(page, name, path, part="", enough=None):
             opened.append(name)
             return [card(1), card(2)]
 
@@ -184,7 +184,7 @@ class PullShape(unittest.TestCase):
         self.assertIsInstance(data, dict)
 
     def test_a_partial_category_checkpoint_keeps_rows_and_reason(self):
-        def collect(page, name, path, part=""):
+        def collect(page, name, path, part="", enough=None):
             raise collector.Capped([card(1), card(2)], "#t=All")
 
         data = self.run_pull(collect)
