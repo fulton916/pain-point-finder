@@ -16,6 +16,7 @@ from pathlib import Path
 
 SUFFIX = ".db"
 INDEXED = ("title", "text", "update_text")
+BY_URL = "ideas_url"  # change() finds one idea by its link: 45 ms a save without it on 36,154 ideas (issue #159)
 
 
 def _fill(conn: sqlite3.Connection, rows: list[dict], columns: list[str]) -> None:
@@ -43,6 +44,7 @@ def _shape(conn: sqlite3.Connection, columns: list[str]) -> bool:
     for c in columns:
         if c not in have:
             conn.execute(f"ALTER TABLE ideas ADD COLUMN {c} TEXT NOT NULL DEFAULT ''")
+    conn.execute(f"CREATE INDEX IF NOT EXISTS {BY_URL} ON ideas (url)")
     if _names(conn, "ideas_fts") == list(INDEXED):
         return False
     conn.execute("DROP TABLE IF EXISTS ideas_fts")
@@ -57,7 +59,8 @@ def upgrade(path: Path, columns: list[str]) -> None:
     stop halfway leaves the file as it was. A database that has everything is only looked at."""
     with closing(sqlite3.connect(path, timeout=30)) as conn:
         have = _names(conn, "ideas")
-        if not have or set(columns) <= set(have) and _names(conn, "ideas_fts") == list(INDEXED):
+        by_url = conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = ?", (BY_URL,)).fetchone()
+        if not have or set(columns) <= set(have) and _names(conn, "ideas_fts") == list(INDEXED) and by_url:
             return
         with conn:
             conn.execute("BEGIN IMMEDIATE")

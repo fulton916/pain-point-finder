@@ -32,7 +32,7 @@ class Site:
         self.opened.append(filters)
         self.query = {k: v[0] for k, v in parse_qs(urlsplit(filters).fragment).items()}
 
-    def collect(self, page, name, path, part=""):
+    def collect(self, page, name, path, part="", enough=None):
         assert name == "Platform", f"the page reader compares cards with {name!r}"
         saved = json.loads(path.read_text()) if path.exists() else None
         if saved:
@@ -136,7 +136,7 @@ class PastTheLimit(unittest.TestCase):
         site = Site([idea(n, "Lists" if n % 2 else "API") for n in range(1, 17)])
         real, calls = site.collect, []
 
-        def stops(page, name, path, part=""):
+        def stops(page, name, path, part="", enough=None):
             calls.append(name)
             if len(calls) == 3:
                 raise collector.Incomplete("Chrome closed.")
@@ -167,6 +167,20 @@ class Ends(unittest.TestCase):
         self.assertFalse(collector.ends_meet(rows(9, 5), rows(1, 5), value))
         self.assertFalse(collector.ends_meet(rows(9, 5), rows(1, 4), value))
         self.assertFalse(collector.ends_meet(rows("", ""), rows(1, 4), value))
+
+    def test_a_list_still_being_read_must_be_in_order_all_the_way(self):
+        """Issue #159: an early stop asks more than two whole lists do, so an unsorted list never looks finished."""
+        def rows(*points):
+            return [dict(points=str(p)) for p in points]
+        value = collector.SORTS["points"]
+        self.assertTrue(collector.met_early(rows(9, 7, 7, 5), rows(1, 1, 6), value))
+        self.assertTrue(collector.met_early(rows(9, "", 5), rows(1, "", 6), value))  # a card without points is passed over
+        self.assertFalse(collector.met_early(rows(9, 5), rows(1, 5), value))  # equal values prove nothing
+        self.assertFalse(collector.met_early(rows(9, 5, 7, 4), rows(1, 6), value))  # the first list is out of order
+        self.assertFalse(collector.met_early(rows(9, 5), rows(1, 3, 2, 6), value))  # the second is
+        self.assertFalse(collector.met_early(rows(9, 5), rows(6, 7), value))  # the second does not start at the bottom
+        self.assertFalse(collector.met_early(rows(6, 5), rows(1, 9), value))  # the first does not start at the top
+        self.assertFalse(collector.met_early(rows(100, 90, 150, 40), rows(100, 90, 150), value))  # the site's own order
 
 
 if __name__ == "__main__":
