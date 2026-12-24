@@ -225,7 +225,7 @@ class DoneWhen6Read(Shared):
         self.assertEqual(self.read, [pulls.url(n) for n in (5, 4, 3)])
         self.assertIn("6 ideas match", out)
         self.assertIn("Opening 3", out)
-        self.assertIn("about 33 seconds", out)
+        self.assertIn("about 21 seconds", out)
         self.assertIn("read 3 of 3", out)
         self.assertEqual((self.one(5)["votes"], self.one(5)["votes_estimated"], self.one(5)["points"]), ("55", "", "500"))
 

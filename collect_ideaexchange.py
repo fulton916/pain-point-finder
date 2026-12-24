@@ -30,7 +30,9 @@ RESUME_HOURS = 24  # older saved progress would be recorded as today's points an
 STALL = 120  # no sign of life from the page for this long: Chrome hangs, and Playwright itself would wait forever
 SETTLE = 5  # an idea still missing a field this long after the list stopped changing is kept as it is
 STEADY = 1.5  # an idea page must stay the same this long before it is taken
-REPLY_WAIT = 3  # and this long while it shows no reply from Salesforce: one came 0.8 s after the text (2026-12-24, #152)
+# And this long while it shows no reply from Salesforce. 3 until #157: of 12 replies timed live, the slowest came
+# 0.8 s after the text (2026-12-24, docs/measurements/ideaexchange-idea-pages-2026-12-24.md).
+REPLY_WAIT = 1.5
 EXTRACTOR = ROOT / "extension" / "extract.js"
 # The page address holds the filters. Each group is one status box as the site ticks it (checked 2026-12-21).
 STATUSES = ("submitted,not-planned,on-roadmap,more-information-required", "building,beta-testing", "partial,complete",
