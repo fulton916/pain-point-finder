@@ -2,7 +2,7 @@
 <!-- Copyright (c) 2026 Sean R Fulton. All rights reserved. No permission is granted to use, copy, modify,
      or distribute this software without written permission. -->
 <!-- A made-up idea page, not a copy of the real site: the words, names and numbers are invented. The boxes and
-     their class names follow the real page, read 2026-12-21. -->
+     their class names follow the real page, read 2026-12-21 and 2026-12-23 (a delivered idea with a reply). -->
 <html lang="en"><head><meta charset="utf-8"><title>Made-up idea | IdeaExchange</title></head><body>
 <main></main>
 <script>
@@ -16,10 +16,12 @@ const detail = put(record.querySelector("c-idea-detail"), `<h1 class="idx-record
 put(detail.querySelector("c-cloud-and-category"), '<div class="cloud-and-category-text"><span>Sales</span> / <span>Socks &amp; Drawers</span></div>');
 put(detail.querySelector("lightning-rich"), `<span>- Today every sock is <b>on its own</b>.<br>Sorting takes, by hand, an hour.<p>${"Please add a sort button. ".repeat(12)}</p>
   <ul><li>by color</li><li>by size</li></ul></span>`);
-put(record.querySelector("c-pinned"), '<h2>Update from Salesforce</h2><a href="/s/user-profile?userid=1">Staff Person</a><div class="idx-record-detail-body">Not planned this year.</div>');
-put(main.querySelector("c-comments"), '<h2>Comments</h2><a href="/s/user-profile?userid=2">Comment Person</a><p>I want this. 99 Points</p>');
+put(record.querySelector("c-pinned"), '<div class="idx-idea-pinned-post"><h2>Update from Salesforce</h2><a href="/s/user-profile?userid=1">Staff Person</a><span>3 years ago</span><div class="idx-body"></div></div>');
+put(record.querySelector("c-pinned").shadowRoot.querySelector(".idx-body"), '<p>Hi <a href="/s/user-profile?userid=2">@Tagged Person</a>all, sorting shipped.</p><p>See <a href="https://help.example.com/socks">the socks guide</a>.</p>');
+put(main.querySelector("c-comments"), '<h2>Comments</h2><a href="/s/user-profile?userid=2">Comment Person</a><p>I want this. 99 Points</p><p>This was merged into another idea: <a href="/s/idea/a0BMADEUP000077AAA/other">other</a></p><div class="idx-body">COMMENT-TEXT</div>');
 put(main.querySelector("c-side"), `<div class="idx-points">64,360 Points</div><div class="idx-votes">6,582 Votes</div>
-  <div class="status-container"><div class="primary delivered">Delivered</div><div class="secondary">Complete</div><div>Summer '16</div></div>
+  <div class="status-container"><div class="primary delivered">Delivered</div><div class="secondary">Complete</div></div><div class="release-info"><span>Release</span><span class="release-name">Summer '16</span></div>
+  <div class="release-url"><a href="https://help.example.com/release-notes?release=200">Release notes</a></div>
   <div class="posted-date">Posted January 24, 2007</div><a href="/s/user-profile?userid=3">Poster Person</a>`);
 put(main.querySelector("c-roadmaps"), '<h2>Related Roadmaps</h2><div class="cloud-and-category-text"><span>Service</span> / <span>Other</span></div>');
 </script></body></html>

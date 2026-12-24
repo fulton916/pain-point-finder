@@ -27,6 +27,8 @@ DELAY = 3
 RESUME_HOURS = 24  # older saved progress would be recorded as today's points and statuses
 STALL = 120  # no sign of life from the page for this long: Chrome hangs, and Playwright itself would wait forever
 SETTLE = 5  # an idea still missing a field this long after the list stopped changing is kept as it is
+STEADY = 1.5  # an idea page must stay the same this long before it is taken
+REPLY_WAIT = 3  # and this long while it shows no reply from Salesforce: one came 0.8 s after the text (2026-12-24, #152)
 EXTRACTOR = ROOT / "extension" / "extract.js"
 # The page address holds the filters. Each group is one status box as the site ticks it (checked 2026-12-21).
 STATUSES = ("submitted,not-planned,on-roadmap,more-information-required", "building,beta-testing", "partial,complete",
@@ -566,9 +568,22 @@ READ_IDEA = r"""() => {
 }""".replace("BLOCKED", BLOCKED)
 
 
+def all_there(idea):
+    """Whether the page shows what an idea like this must have. The rest may be missing for good, or still loading."""
+    return bool(idea["text"] and idea.get("votes")
+                and (idea["substatus"] != "Merged" or idea.get("merged_into"))
+                and (idea["status"] != "Delivered" or idea.get("release")))
+
+
+def patience(idea):
+    """How many seconds the page must stay the same before nothing more is expected."""
+    return SETTLE if not all_there(idea) else min(STEADY if idea.get("update_text") else REPLY_WAIT, SETTLE)
+
+
 def read_idea(page, url):
-    """One idea with its full text from its own page, or None when the site no longer has it under this address.
-    The parser reads named boxes only: no names, no comments."""
+    """One idea with its full text, votes, release and Salesforce's reply from its own page, or None when the site no
+    longer has it under this address. The parser reads named boxes only: no names, no comments. The page is not opened
+    again, so an idea that still lacks a value is given SETTLE seconds to show it."""
     page.wait_for_timeout(DELAY * 1000)
     alive()
     response = page.goto(url, wait_until="domcontentloaded")
@@ -579,7 +594,8 @@ def read_idea(page, url):
     add_parser(page)
     seen = since = None
     deadline = time.monotonic() + TIMEOUT
-    while time.monotonic() < deadline:
+    # An idea that showed up just before the deadline still gets its time to finish loading.
+    while time.monotonic() < deadline + (SETTLE + 1 if isinstance(seen, dict) else 0):
         alive()
         address = urlsplit(page.url)
         # An idea's address ends in its title's words, so "login" means a sign-in page only elsewhere.
@@ -592,7 +608,7 @@ def read_idea(page, url):
         now = state["idea"] or state["blocked"]
         if now != seen:
             seen, since = now, time.monotonic()
-        elif state["idea"] and (state["idea"]["text"] or time.monotonic() - since >= SETTLE):
+        elif state["idea"] and time.monotonic() - since >= patience(state["idea"]):
             return state["idea"] if idea_key(state["idea"]["url"]) == idea_key(url) else None
         elif state["blocked"] and time.monotonic() - since >= SETTLE:
             raise Refused(TURNED_AWAY)

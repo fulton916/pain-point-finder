@@ -220,7 +220,8 @@ class Done5NoNamesNoComments(Folder):
     def test_done5_the_columns_have_room_for_no_poster_and_no_comment(self):
         for column in ie.EXPORT_COLUMNS + ie.REQUIRED_COLUMNS + ie.OPTIONAL_COLUMNS:
             self.assertNotRegex(column, r"(?i)author|poster|user|name|comment_text|reply|body")
-        self.assertEqual(ie.EXPORT_COLUMNS, OLD_HEADER + ["text", "text_status"])
+        self.assertEqual(ie.EXPORT_COLUMNS, OLD_HEADER + ["text", "text_status", "votes", "update_text", "release", "release_url",
+                                                          "merged_into", "page_read"])  # issue #152
         ie.save_rows(self.local, [dict(title="T", url=idea_url(1), points="1", votes="1", status="Open", posted_date="2010-01-01",
                                       comments="3", author="Jane Poster", poster="Jane Poster", text="x", text_status="full")])
         self.assertNotIn("Jane Poster", self.local.read_text(encoding="utf-8"))
@@ -346,8 +347,8 @@ IDEA_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>Made-up</
 <div id="detail"><h1 class="idx-record-detail-title">{title}</h1>
 <div class="cloud-and-category-text"><span>Sales</span> / <span>Accounts &amp; Contacts</span></div>
 <div class="idx-description-container"><div class="idx-record-detail-body">{body}</div></div><button>Follow</button></div>
-<div id="update"><h2>Update from Salesforce</h2><a href="/s/user-profile?userid=1">Staff Person</a>
-<div class="idx-record-detail-body">STAFF-UPDATE-TEXT is not the idea.</div></div>
+<div id="update" class="idx-idea-pinned-post"><h2>Update from Salesforce</h2><a href="/s/user-profile?userid=1">Staff Person</a>
+<div class="idx-body">STAFF-UPDATE-TEXT is not the idea.</div></div>
 <aside><div class="idx-points">1,234 Points</div><div class="idx-votes">99 Votes</div>
 <div class="status-container"><div class="primary">In Development</div><div class="secondary">Building</div><div>Winter '27</div></div>
 <div class="posted-date">{posted}</div><a href="/s/user-profile?userid=3">Poster Person</a></aside>
@@ -521,19 +522,22 @@ class BrowserTests(unittest.TestCase):
         row = self.read["empty"][0]
         self.assertEqual((row["text"], row["text_status"], row["title"]), ("", "", 'Made-up, "title"'))
 
-    def test_done5_no_poster_names_comments_or_salesforce_update_in_any_idea_file(self):
+    def test_done5_no_names_or_comments_in_any_idea_file_and_the_reply_only_in_its_own_column(self):
+        # Until issue #152 Salesforce's reply stayed out. Now its words are saved, and still not who wrote them.
         for name, raw in self.raw.items():
             with self.subTest(case=name):
-                for private in ("Person", "COMMENT-TEXT", "STAFF-UPDATE-TEXT", "Comments", "Update from Salesforce", "user-profile",
+                for private in ("Person", "COMMENT-TEXT", "Comments", "Update from Salesforce", "user-profile",
                                 "HIDDEN-TEXT", "SCRIPT-TEXT"):
                     self.assertNotIn(private, raw)
+                self.assertEqual(self.read[name][0]["update_text"], "STAFF-UPDATE-TEXT is not the idea.")
+                self.assertNotIn("STAFF", self.read[name][0]["text"])
 
     def test_done2_the_popup_names_what_it_saved_and_what_it_left_empty(self):
         self.assertIn("Full text: ", self.got["ideas"]["mixed"]["message"])
         self.assertIn("idea text", self.got["ideas"]["empty"]["message"], "an empty text was not reported as left empty")
         self.assertNotIn("Full text", self.got["ideas"]["empty"]["message"])
 
-    def test_done2_a_saved_idea_page_file_imports_with_its_full_text_and_the_votes_stay(self):
+    def test_done2_a_saved_idea_page_file_imports_with_its_full_text_and_its_exact_votes(self):
         with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             local = Path(tmp) / "full.csv"
             ie.save_rows(local, [dict(title="Made-up", url=BASE + "a0BMADEUP000001AAA", points="900", votes="88", status="Open",
@@ -542,7 +546,7 @@ class BrowserTests(unittest.TestCase):
                 ie.merge_exports(local, [Path(self.got["ideas"][n]["path"]) for n in ("mixed", "non_english")])
             row = ie.read_rows(local)[0]
         self.assertEqual((row["text"], row["text_status"], row["votes"], row["votes_estimated"], row["points"]),
-                         (IDEA_CASES["non_english"][1], "full page", "88", "", "1234"))
+                         (IDEA_CASES["non_english"][1], "full page", "99", "", "1234"))  # the page's own count, issue #152
 
     # --- the list export ---------------------------------------------------------------------------------------
 

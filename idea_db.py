@@ -4,7 +4,7 @@
 """The saved IdeaExchange list as one SQLite file with full-text search (issue #119). Offline, standard library only.
 
 `ideas` holds one row per idea, every value as the text the exports gave, so moving a list in or out changes nothing.
-`ideas_fts` is the word index over title and text. import_ideaexchange.py decides what goes in; this file only
+`ideas_fts` is the word index over title, text and Salesforce's reply (issue #152). import_ideaexchange.py decides what goes in; this file only
 stores and finds."""
 
 from __future__ import annotations
@@ -15,6 +15,7 @@ from contextlib import closing
 from pathlib import Path
 
 SUFFIX = ".db"
+INDEXED = ("title", "text", "update_text")
 
 
 def _fill(conn: sqlite3.Connection, rows: list[dict], columns: list[str]) -> None:
@@ -24,13 +25,44 @@ def _fill(conn: sqlite3.Connection, rows: list[dict], columns: list[str]) -> Non
     with conn:
         conn.execute("BEGIN IMMEDIATE")
         conn.execute(f"CREATE TABLE IF NOT EXISTS ideas (id INTEGER PRIMARY KEY, {', '.join(c + ' TEXT NOT NULL' for c in columns)})")
-        # porter: "reports", "reported" and "report" are one word.
-        conn.execute("CREATE VIRTUAL TABLE IF NOT EXISTS ideas_fts USING fts5(title, text, content='ideas', content_rowid='id', "
-                     "tokenize='porter unicode61')")
+        _shape(conn, columns)
         conn.execute("DELETE FROM ideas")
         conn.executemany(f"INSERT INTO ideas ({names}) VALUES ({', '.join('?' * len(columns))})",
                          ([r.get(c) or "" for c in columns] for r in rows))
         conn.execute("INSERT INTO ideas_fts (ideas_fts) VALUES ('rebuild')")
+
+
+def _names(conn: sqlite3.Connection, table: str) -> list[str]:
+    return [r[1] for r in conn.execute(f"PRAGMA table_info({table})")]
+
+
+def _shape(conn: sqlite3.Connection, columns: list[str]) -> bool:
+    """Give the tables the columns they lack; no row and no value changes. True when the word index was made new, so
+    it must be filled. Runs inside the caller's transaction."""
+    have = _names(conn, "ideas")
+    for c in columns:
+        if c not in have:
+            conn.execute(f"ALTER TABLE ideas ADD COLUMN {c} TEXT NOT NULL DEFAULT ''")
+    if _names(conn, "ideas_fts") == list(INDEXED):
+        return False
+    conn.execute("DROP TABLE IF EXISTS ideas_fts")
+    # porter: "reports", "reported" and "report" are one word.
+    conn.execute(f"CREATE VIRTUAL TABLE ideas_fts USING fts5({', '.join(INDEXED)}, content='ideas', content_rowid='id', "
+                 "tokenize='porter unicode61')")
+    return True
+
+
+def upgrade(path: Path, columns: list[str]) -> None:
+    """Once per new column (issue #152): add what a database made by an older version lacks. One transaction, so a
+    stop halfway leaves the file as it was. A database that has everything is only looked at."""
+    with closing(sqlite3.connect(path, timeout=30)) as conn:
+        have = _names(conn, "ideas")
+        if not have or set(columns) <= set(have) and _names(conn, "ideas_fts") == list(INDEXED):
+            return
+        with conn:
+            conn.execute("BEGIN IMMEDIATE")
+            if _shape(conn, columns):  # looked at again inside the lock: another command may have done it
+                conn.execute("INSERT INTO ideas_fts (ideas_fts) VALUES ('rebuild')")
 
 
 def connect(path: Path) -> sqlite3.Connection:
@@ -75,10 +107,11 @@ def change(path: Path, url: str, edit) -> None:
         edited = edit(dict(old))
         new = {c: edited.get(c) or "" for c in old}
         # The index keeps no copy of the words, so it must be told the old ones to forget them.
-        conn.execute("INSERT INTO ideas_fts (ideas_fts, rowid, title, text) VALUES ('delete', ?, ?, ?)",
-                     (*found, old["title"], old["text"]))
+        names, marks = ", ".join(INDEXED), ", ".join("?" * len(INDEXED))
+        conn.execute(f"INSERT INTO ideas_fts (ideas_fts, rowid, {names}) VALUES ('delete', ?, {marks})",
+                     (*found, *(old[c] for c in INDEXED)))
         conn.execute(f"UPDATE ideas SET {', '.join(c + ' = ?' for c in new)} WHERE id = ?", (*new.values(), *found))
-        conn.execute("INSERT INTO ideas_fts (rowid, title, text) VALUES (?, ?, ?)", (*found, new["title"], new["text"]))
+        conn.execute(f"INSERT INTO ideas_fts (rowid, {names}) VALUES (?, {marks})", (*found, *(new[c] for c in INDEXED)))
 
 
 def create(path: Path, rows: list[dict], columns: list[str]) -> None:
@@ -113,13 +146,14 @@ def kinds(conn: sqlite3.Connection) -> list[tuple[str, str, str]]:
     return conn.execute("SELECT DISTINCT category, status, substatus FROM ideas").fetchall()
 
 
-TITLE, TEXT, PART = "title", "text", "part of a title word"
+TITLE, TEXT, REPLY, PART = "title", "text", "Salesforce's reply", "part of a title word"
 
 
-def find(conn: sqlite3.Connection, words: list[str]) -> list[dict]:
-    """The ideas that hold every word in the title or the text, in saved order; no words: every idea. Each row gets
-    `matched_in`: TITLE when the title holds them all, TEXT when at least one is only in the text, and PART when one
-    is only inside a longer word of the title ("flow" in "Workflow"), which searches have always counted."""
+def find(conn: sqlite3.Connection, words: list[str], reply: bool = False) -> list[dict]:
+    """The ideas that hold every word in the title or the text, in saved order; no words: every idea. `reply` looks in
+    Salesforce's reply too. Each row gets `matched_in`: TITLE when the title holds them all, TEXT when at least one is
+    only in the text, REPLY when at least one is only in the reply, and PART when one is only inside a longer word of
+    the title ("flow" in "Workflow"), which searches have always counted."""
     if not words:
         return [{**r, "matched_in": TITLE} for r in _dicts(conn.execute("SELECT * FROM ideas ORDER BY id"))]
     # The index drops signs, so "c#" would find every lone "c". Such a word must also be there as it is typed.
@@ -128,12 +162,19 @@ def find(conn: sqlite3.Connection, words: list[str]) -> list[dict]:
     quoted = ['"' + w.replace('"', '""') + '"' for w in words]
     index = "id IN (SELECT rowid FROM ideas_fts WHERE ideas_fts MATCH ?)"
     all_words = " AND ".join(quoted)
+    said = "{title text}"  # what the person who posted the idea wrote
+    where = "{title text update_text}" if reply else said
+    fields = "title || ' ' || text"
+    every = f"{fields} || ' ' || update_text" if reply else fields
     each = " AND ".join(f"({index} OR instr(lower_all(title), ?))" for _ in words)
     typed_title = " AND instr(lower_all(title), ?)" * len(exact)
-    typed = " AND instr(lower_all(title || ' ' || text), ?)" * len(exact)
-    values = [f"{{title}} : ({all_words})", *exact, TITLE, all_words, TEXT, PART]
-    values += [v for q, w in zip(quoted, words) for v in (q, w.lower())] + exact
-    return _dicts(conn.execute(f"SELECT *, CASE WHEN {index}{typed_title} THEN ? WHEN {index} THEN ? ELSE ? END "
+    typed_said = f" AND instr(lower_all({fields}), ?)" * len(exact)
+    typed = f" AND instr(lower_all({every}), ?)" * len(exact)
+    values = [f"{{title}} : ({all_words})", *exact, TITLE, f"{said} : ({all_words})", *exact, TEXT,
+              f"{where} : ({all_words})", REPLY, PART]
+    values += [v for q, w in zip(quoted, words) for v in (f"{where} : {q}", w.lower())] + exact
+    return _dicts(conn.execute(f"SELECT *, CASE WHEN {index}{typed_title} THEN ? WHEN {index}{typed_said} THEN ? "
+                               f"WHEN {index} THEN ? ELSE ? END "
                                f"AS matched_in FROM ideas WHERE {each}{typed} ORDER BY id", values))
 
 

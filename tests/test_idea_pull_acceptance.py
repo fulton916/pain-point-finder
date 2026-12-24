@@ -623,9 +623,9 @@ class ReadIdea(unittest.TestCase):
         self.assertGreaterEqual(page.events.count(("parser",)), 2)    # the reader was put on the new page
 
     def test_text_that_has_arrived_is_returned_at_once_without_the_settle_wait(self):
-        with patch.object(collector, "SETTLE", 100):
+        with patch.object(collector, "SETTLE", 100), patch.object(collector, "TIMEOUT", 6):
             start = time.monotonic()
-            collector.read_idea(self.page({"idea": self.idea(), "blocked": False}), self.ADDRESS)
+            collector.read_idea(self.page({"idea": self.idea(votes="10"), "blocked": False}), self.ADDRESS)
             self.assertLess(time.monotonic() - start, 5)
 
     def test_an_idea_with_no_text_waits_for_the_settle_time_and_is_then_returned(self):

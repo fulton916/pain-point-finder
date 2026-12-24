@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- Copyright (c) 2026 Sean R Fulton. All rights reserved. No permission is granted to use, copy, modify,
+     or distribute this software without written permission. -->
+<!-- A made-up page of an idea that was merged into another one, not a copy of the real site: the words, names and
+     numbers are invented. The boxes and their class names follow the real page, read 2026-12-23. -->
+<html lang="en"><head><meta charset="utf-8"><title>Made-up merged idea | IdeaExchange</title></head><body>
+<nav><a href="/s/idea/a0BMADEUP000099AAA/featured">Featured idea of the week</a></nav>
+<main></main>
+<script>
+const put = (host, html) => { host.attachShadow({ mode: "open" }).innerHTML = html; return host.shadowRoot; };
+const main = document.querySelector("main");
+main.innerHTML = "<c-notice></c-notice><c-idea-record-detail></c-idea-record-detail><c-comments></c-comments><c-side></c-side>";
+const notice = main.querySelector("c-notice");
+if (notice) put(notice, '<div class="message"><span>This idea has been merged into another idea.</span> <span>Vote for <a href="/s/idea/a0BMADEUP000055AAA/count-the-socks">that idea</a> instead.</span></div>');
+const record = put(main.querySelector("c-idea-record-detail"), `<h1 class="idx-record-detail-title">Made-up: count the socks twice</h1>
+  <div class="cloud-and-category-text"><span>Sales</span> / <span>Socks &amp; Drawers</span></div>
+  <div class="idx-record-detail-body"><p>Count them again.</p></div><c-pinned></c-pinned>`);
+put(record.querySelector("c-pinned"), `<div class="idx-idea-pinned-post"><h2>Update from Salesforce</h2><a href="/s/user-profile?userid=1">Staff Person</a>
+  <span>3 years ago</span><div class="idx-body">Merging this one, so the votes are in one place.</div></div>`);
+put(main.querySelector("c-comments"), `<h2>Comments</h2><a href="/s/user-profile?userid=2">Comment Person</a>
+  <p>This idea has been merged into another idea: <a href="/s/idea/a0BMADEUP000077AAA/wrong">wrong one</a></p>`);
+put(main.querySelector("c-side"), `<div class="idx-points">23,390 Points</div><div class="idx-votes">2,345 Votes</div>
+  <div class="status-container"><div class="primary">Archived</div><div class="secondary">Merged</div></div>
+  <div class="posted-date">Posted January 24, 2007</div><a href="/s/user-profile?userid=3">Poster Person</a>`);
+</script></body></html>

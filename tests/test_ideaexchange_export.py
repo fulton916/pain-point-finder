@@ -16,6 +16,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from datetime import datetime
 from pathlib import Path
 from unittest import mock
 from urllib.parse import unquote
@@ -324,8 +325,11 @@ class ExtensionTests(unittest.TestCase):
             "title": "Made-up: sort the sock drawer", "url": BASE + "a0BMADEUP000001AAA", "points": "64360",
             "status": "Delivered", "substatus": "Complete", "posted_date": "2007-01-24", "category": "Sales - Socks & Drawers",
             "text": "- Today every sock is on its own.\nSorting takes, by hand, an hour.\n"
-                    + "Please add a sort button. " * 11 + "Please add a sort button.\nby color\nby size", "text_status": "full page"}])
-        for private in ("Person", "I want this", "Not planned this year"):
+                    + "Please add a sort button. " * 11 + "Please add a sort button.\nby color\nby size", "text_status": "full page",
+            "votes": "6582", "update_text": "Hi all, sorting shipped.\nSee the socks guide.", "release": "Summer '16",
+            "release_url": "https://help.example.com/release-notes?release=200", "merged_into": "",
+            "page_read": f"{datetime.now():%Y-%m-%d}"}])
+        for private in ("Person", "I want this", "COMMENT-TEXT", "3 years ago"):
             self.assertNotIn(private, idea_csv)
         self.assertRegex(got["idea"]["name"], r"^ideaexchange-export-\d{4}-\d\d-\d\d-\d{6}\.csv$")
         self.assertTrue(got["idea"]["pageUnchanged"] and got["idea"]["address"])
