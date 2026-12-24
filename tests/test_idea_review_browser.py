@@ -121,6 +121,12 @@ class OfflineChrome(unittest.TestCase):
         row = browser.batch(self.page, "Sales", 0)["rows"][0]
         self.assertEqual(row["text"], "This is the sample description for item 0.")
 
+    def test_a_card_with_a_release_gives_it(self):
+        self.html = self.html.replace('<a href="/s/idea/${id}">Read more', '<div class="idea-result-details__release">'
+                                      'Winter \u201924</div><a href="/s/idea/${id}">Read more')
+        browser.choose(browser.filter_options(self.page), "Sales", self.page)
+        self.assertEqual({r["release"] for r in browser.batch(self.page, "Sales", 0)["rows"]}, {"Winter '24"})
+
     def test_limit_words_inside_an_idea_do_not_stop_the_pull(self):
         self.html = self.html.replace("This is the sample", "Try again later. Showing the first result. This is the sample")
         self.assertEqual(len(browser.pull(self.page, self.directory, ["Sales"])["Sales"]), 4)
@@ -244,8 +250,36 @@ class IdeaPage(OfflineChrome):
         idea = browser.read_idea(self.page, self.URL)
         self.assertEqual((idea["text_status"], idea["category"], idea["points"]), ("full page", "Sales - Socks & Drawers", "64360"))
         self.assertTrue(idea["text"].endswith("by size"))
-        for word in ("Person", "I want this", "Not planned this year"):
+        for word in ("Person", "I want this", "COMMENT-TEXT", "3 years ago"):
             self.assertNotIn(word, str(idea))
+
+    def fields(self):
+        idea = browser.read_idea(self.page, self.URL)
+        return [idea[c] for c in ("votes", "update_text", "release", "release_url", "merged_into")]
+
+    def test_a_delivered_idea_gives_its_votes_reply_and_release(self):
+        self.assertEqual(self.fields(), ["6582", "Hi all, sorting shipped.\nSee the socks guide.", "Summer '16",
+                                         "https://help.example.com/release-notes?release=200", ""])
+
+    def test_a_merged_idea_gives_the_link_in_the_notice_and_no_other(self):
+        self.html = (ROOT / "tests/extension/idea_page_merged.html").read_text(encoding="utf-8")
+        self.assertEqual(self.fields(), ["2345", "Merging this one, so the votes are in one place.", "", "",
+                                         "https://ideas.salesforce.com/s/idea/a0BMADEUP000055AAA"])
+        self.assertNotIn("Person", str(browser.read_idea(self.page, self.URL)))
+        self.html = self.html.replace("c-notice></c-notice>", "c-none></c-none>")  # only a comment says merged
+        self.assertEqual(self.fields()[-1], "")
+
+    def test_a_page_without_reply_release_or_notice_leaves_them_empty(self):
+        self.html = self.html.replace("idx-idea-pinned-post", "x").replace("release-", "x-")
+        self.assertEqual(self.fields(), ["6582", "", "", "", ""])
+
+    def test_a_reply_that_arrives_after_the_text_is_waited_for(self):
+        start = 'put(record.querySelector("c-pinned").shadowRoot'
+        self.assertIn(start, self.html)
+        self.html = self.html.replace(start, 'setTimeout((...a) => put(...a), 600, record.querySelector("c-pinned").shadowRoot')
+        with patch.object(browser, "SETTLE", 5):
+            reply = self.fields()[1]
+        self.assertIn("sorting shipped", reply)
 
     def test_login_in_an_idea_title_is_not_a_sign_in_page(self):
         self.html = self.html.replace("sort the sock drawer", "show login history").replace(

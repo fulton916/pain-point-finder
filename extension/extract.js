@@ -6,10 +6,13 @@
 // SHOW_MORE_DELAY_MS, until the list holds that many (Sean's decision, 2026-12-20). It never opens an idea or
 // calls the site's search itself, and it stops at once on Stop. A value it can't read stays empty.
 // On an open idea page, saveIdea() saves that one idea with its full text (issue #118): the list shows only the
-// first 200 characters. Poster names, Salesforce's update and comments are never read into the file.
+// first 200 characters. It also saves the exact votes, the text of Salesforce's reply, the release and the idea it
+// was merged into (issue #152). Poster names, staff names and comments are never read into the file.
 // `var`, not `const`: a second click runs this file again in the same page.
 var ideaExport = (() => {
-  const COLUMNS = ["title", "url", "points", "status", "substatus", "posted_date", "category", "text", "text_status"];
+  const COLUMNS = ["title", "url", "points", "status", "substatus", "posted_date", "category", "text", "text_status", "votes", "update_text", "release", "release_url", "merged_into", "page_read"];
+  // Empty for most ideas, or never on a list page, so an empty one is not reported as a value that went missing.
+  const OFTEN_EMPTY = ["text_status", "votes", "update_text", "release", "release_url", "merged_into", "page_read"];
   const STATUSES = ["Open", "In Development", "Delivered", "Archived"];
   const SUBSTATUSES = ["Partial", "Not Planned", "Complete", "Building", "Submitted", "Never", "On Roadmap", "Beta Testing",
     "More Information Required", "Merged", "Low Activity", "Bug or Support Issue", "Retired Product or Feature"];
@@ -86,6 +89,21 @@ var ideaExport = (() => {
     return out;
   }
 
+  // The first shown element that matches, inside open shadow roots too.
+  function first(selector, root) {
+    let found = null;
+    if (root) walk(root, (n) => { if (!found && n.nodeType === 1 && n.matches(selector)) found = n; });
+    return found;
+  }
+  const say = (node) => (node ? clean(textsOf(node).join(" ")) : "");
+
+  // "Winter '24", without a label or a curly quote, so a card and a page give the same value.
+  function releaseOf(node) {
+    const text = say(node);
+    const m = text.match(/\b(Spring|Summer|Winter) ?['\u2018\u2019]? ?(?:20)?(\d{2})\b/i);
+    return m ? `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase()} '${m[2]}` : text;
+  }
+
   // The start of the idea's text, as the list shows it. Never use author metadata or an arbitrary piece of
   // the card as a substitute.
   function snippetOf(card, row) {
@@ -141,6 +159,7 @@ var ideaExport = (() => {
       cards.push(card);
       row.text = snippetOf(card, row);
       row.text_status = textStatus(row.text);
+      row.release = releaseOf(first(".idea-result-details__release", card));
       rows.push({ ...row, url: `https://ideas.salesforce.com/s/idea/${id}` });
     }
     const missing = missingFrom(rows);
@@ -160,17 +179,18 @@ var ideaExport = (() => {
   function missingFrom(rows) {
     const missing = {};
     for (const c of COLUMNS) {
-      const n = c === "text_status" ? 0 : rows.filter((r) => !r[c]).length;
+      const n = OFTEN_EMPTY.includes(c) ? 0 : rows.filter((r) => !r[c]).length;
       if (n) missing[c] = n;
     }
     return missing;
   }
 
-  // Text with its line breaks: a new line at each <br>, paragraph, list item or other block.
-  function fullText(node) {
+  // Text with its line breaks: a new line at each <br>, paragraph, list item or other block. `without` leaves out
+  // the elements that match it.
+  function fullText(node, without = "") {
     const BLOCK = /^(p|div|li|ul|ol|h[1-6]|tr|table|blockquote|pre)$/;
     const read = (n) => {
-      if (hidden(n)) return "";
+      if (hidden(n) || (without && n.nodeType === 1 && n.matches(without))) return "";
       if (n.nodeType === 3) return n.data.replace(/\s+/g, " ");
       if (n.localName === "br") return "\n";
       const inside = childrenOf(n).map(read).join("");
@@ -188,34 +208,63 @@ var ideaExport = (() => {
     return !shown || words.filter((w) => shown.includes(w)).length * 2 >= words.length;
   }
 
+  // What Salesforce answered, from the box pinned under the idea (read 2026-12-23): the words only. The staff name
+  // is beside them in the same box, and a person tagged in the words is a link to a profile; neither is read.
+  const replyOf = (doc) => {
+    const words = first(".idx-body", first(".idx-idea-pinned-post", doc.body));
+    return words ? fullText(words, 'a[href*="user-profile"], a[href*="/profile/"]') : "";
+  };
+
+  // The idea this one was merged into: the link in the notice above the title, "This idea has been merged into
+  // another idea..." (read 2026-12-23). Links below the title are other people's words and never count.
+  function mergedInto(doc, heading, id) {
+    let into = "", passed = false;
+    walk(doc.body, (n) => {
+      if (n === heading) passed = true;
+      if (passed || into || n.localName !== "a") return;
+      const other = ((n.getAttribute("href") || "").match(IDEA_LINK) || [])[1];
+      if (!other || other.slice(0, 15) === id.slice(0, 15)) return;
+      // The smallest box around the link that holds the notice's words, but never one that also holds the title.
+      for (let p = n; p && p !== doc.body; p = parentOf(p)) {
+        if (p.nodeType !== 1) continue;
+        if (first(".idx-record-detail-title", p)) return;
+        if (/\bmerged into another idea\b/i.test(say(p))) { into = `https://ideas.salesforce.com/s/idea/${other}`; return; }
+      }
+    });
+    return into;
+  }
+
   // The idea on an open idea page, or null when it is not shown yet. Each value comes from its own named box
-  // (class names read from the real page, 2026-12-21), so comments and Salesforce's update can't get in.
+  // (class names read from the real page, 2026-12-21 and 2026-12-23), so comments and names can't get in.
   function readIdea(doc, address) {
     const id = (address.match(IDEA_LINK) || [])[1];
-    const first = (selector, root) => {
-      let found = null;
-      walk(root, (n) => { if (!found && n.nodeType === 1 && n.matches(selector)) found = n; });
-      return found;
-    };
-    const say = (selector, root = doc.body) => {
-      const n = first(selector, root);
-      return n ? clean(textsOf(n).join(" ")) : "";
+    const box = (selector) => first(selector, doc.body);
+    const within = (outer, inner) => say(first(inner, box(outer)));
+    const number = (selector, unit) => {
+      const m = say(box(selector)).match(/^(\d{1,3}(?:,\d{3})+|\d+)(?: ([a-z]+))?$/i);
+      return m && (!m[2] || unit.test(m[2])) ? m[1].replace(/,/g, "") : "";
     };
     const heading = first(".idx-record-detail-title", doc.body);
     const body = heading && first(".idx-record-detail-body", heading.parentNode);
-    const title = heading ? clean(textsOf(heading).join(" ")) : "";
+    const title = say(heading);
     if (!id || !title || !body || !fitsAddress(title, address)) return null;
     const category = first(".cloud-and-category-text", heading.parentNode); // "Sales", "/", "Accounts & Contacts"
-    const points = say(".idx-points").match(/^(\d{1,3}(?:,\d{3})+|\d+)( points?)?$/i);
+    const notes = first("a", box(".release-url")); // the link to the release notes
     const text = fullText(body);
     return {
       title, url: `https://ideas.salesforce.com/s/idea/${id}`,
-      points: points ? points[1].replace(/,/g, "") : "",
-      status: known(STATUSES, say(".status-container .primary")),
-      substatus: known(SUBSTATUSES, say(".status-container .secondary")),
-      posted_date: parseDate(say(".posted-date")),
+      points: number(".idx-points", /^points?$/i),
+      votes: number(".idx-votes", /^votes?$/i), // the exact count; the list has points only
+      status: known(STATUSES, within(".status-container", ".primary")),
+      substatus: known(SUBSTATUSES, within(".status-container", ".secondary")),
+      posted_date: parseDate(say(box(".posted-date"))),
       category: category ? textsOf(category).filter((t) => t !== "/").join(" - ") : "",
       text, text_status: text ? "full page" : "", // read from the idea's own page (issue #150)
+      update_text: replyOf(doc),
+      release: releaseOf(first(".release-name", box(".release-info"))),
+      release_url: notes && /^https:/.test(notes.href) ? notes.href : "",
+      merged_into: mergedInto(doc, heading, id),
+      page_read: stamp(new Date()).slice(0, 10),
     };
   }
 
@@ -301,7 +350,7 @@ var ideaExport = (() => {
     if (!row) return null;
     const file = `ideaexchange-export-${stamp(new Date())}.csv`;
     download(doc, file, toCsv([row]));
-    return { file, title: row.title, characters: [...row.text].length, missing: missingFrom([row]) };
+    return { file, title: row.title, characters: [...row.text].length, missing: { ...missingFrom([row]), ...(row.votes ? {} : { votes: 1 }) } };
   }
 
   return { COLUMNS, parseDate, parseRow, extractPage, fitsAddress, readIdea, showMoreButton, toCsv, run, saveIdea, job };

@@ -28,7 +28,8 @@ import merge_and_score  # noqa: E402
 from common import ROOT, load_config  # noqa: E402
 
 BASE = "https://ideas.salesforce.com/s/idea/"
-EXPORT_COLS = ["title", "url", "points", "status", "substatus", "posted_date", "category", "text", "text_status"]
+EXPORT_COLS = ["title", "url", "points", "status", "substatus", "posted_date", "category", "text", "text_status",
+               "votes", "update_text", "release", "release_url", "merged_into", "page_read"]  # issue #152
 STARTER = ["Report limit on rows", BASE + "a0BMADEUP000001AAA", "1000", "120", "Open", "2010-01-02", "5", "Submitted"]
 
 

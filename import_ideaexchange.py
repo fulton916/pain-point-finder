@@ -10,7 +10,7 @@ We do not scrape IdeaExchange. You make data/ideaexchange.csv yourself with thes
 1 vote = 10 points on IdeaExchange. `votes` is the score. If a row has points but no votes,
 votes is derived as points / 10 and the row is logged, so nothing is silently guessed.
 Optional columns `text` and `text_status` (full page, list or cut off; full from older exports) hold what the idea
-says (issues #118, #150).
+says (issues #118, #150). The columns after them come from the idea's own page (issue #152): PAGE_COLUMNS below.
 Optional columns from the Chrome extension's list exports (issue #102, extension/): `category`, and
 `votes_estimated` (yes when votes is points / 10, because the list page shows no vote count).
 `substatus` is optional (issue #31): the site's second status line (Partial, Not Planned, Complete,
@@ -74,9 +74,15 @@ OPTIONAL_COLUMNS = ["substatus", "category", "votes_estimated"]
 # `text_status` says where `text` came from: the idea's own page ("full page"), a list text short enough to show
 # whole ("list", issue #150) or the list's first 200 characters ("cut off"). Exports before #150 wrote "full" for
 # both an idea page and a short list text. Exports made before issue #118 have no text columns.
-TEXT_COLUMNS = ["text", "text_status"]
+# From the idea's own page (issue #152): the text of Salesforce's reply (never who wrote it), the release, the link to
+# its release notes, the idea this one was merged into, and the date the page was read. A list card has the release.
+PAGE_COLUMNS = ["update_text", "release", "release_url", "merged_into", "page_read"]
+# Kept in the full list only. The review's snapshots leave these out and take them from the list again, so a new
+# column that is not one of REQUIRED_COLUMNS or OPTIONAL_COLUMNS must be here, or a refresh would lose it.
+TEXT_COLUMNS = ["text", "text_status", *PAGE_COLUMNS]
 OLD_EXPORT_COLUMNS = ["title", "url", "points", "status", "substatus", "posted_date", "category"]
-EXPORT_COLUMNS = OLD_EXPORT_COLUMNS + TEXT_COLUMNS
+TEXT_EXPORT_COLUMNS = OLD_EXPORT_COLUMNS + ["text", "text_status"]  # exports made before issue #152
+EXPORT_COLUMNS = TEXT_EXPORT_COLUMNS + ["votes"] + PAGE_COLUMNS
 LIST_COLUMNS = REQUIRED_COLUMNS + OPTIONAL_COLUMNS + TEXT_COLUMNS
 FULL, CUT_OFF = "full", "cut off"
 # Read from the idea's own page, by `ideas pull` (issue #120) or the extension (#150). A list text with no "..." is
@@ -108,10 +114,15 @@ def local_path(cfg: dict) -> Path | None:
 
 def move_old_list(cfg: dict) -> None:
     """Once (issue #119): build the database from the CSV that held the full list before it, check that every row
-    came through unchanged, and put the CSV in the backup folder. Does nothing when the database exists, or when
-    there is no old CSV beside it."""
+    came through unchanged, and put the CSV in the backup folder. Does nothing when there is no old CSV beside it.
+    A database that exists only gets the columns it lacks (issue #152)."""
     db, rel = local_path(cfg), (cfg.get("ideaexchange") or {}).get("local_csv_path")
-    if db is None or db.suffix != idea_db.SUFFIX or db.exists() or not rel:
+    if db is None or db.suffix != idea_db.SUFFIX:
+        return
+    if db.exists():
+        idea_db.upgrade(db, LIST_COLUMNS)
+        return
+    if not rel:
         return
     old = ROOT / rel
     if old.parent != db.parent or not old.exists():
@@ -314,7 +325,7 @@ def read_export(path: Path) -> list[dict[str, str]]:
     on ideas.salesforce.com, or that has no title, is logged and left out."""
     with open(path, encoding="utf-8-sig", newline="") as f:
         reader = csv.DictReader(f)
-        if list(reader.fieldnames or []) not in (EXPORT_COLUMNS, OLD_EXPORT_COLUMNS):
+        if list(reader.fieldnames or []) not in (EXPORT_COLUMNS, TEXT_EXPORT_COLUMNS, OLD_EXPORT_COLUMNS):
             raise ValueError(f"not an export of the extension; expected the columns {EXPORT_COLUMNS}")
         rows = []
         for line_no, raw in enumerate(reader, start=2):
@@ -366,6 +377,23 @@ def keep_text(row: dict, text: str, status: str = "") -> None:
     row["text"], row["text_status"] = text, status
 
 
+def keep_page(row: dict, new: dict) -> None:
+    """Put what an idea's own page shows beside its text into the row (issue #152). An empty value changes nothing,
+    and a page read earlier than the saved one is ignored. A list card (no `page_read`) can only bring the release."""
+    read = new.get("page_read") or ""
+    if read and read < (row.get("page_read") or ""):
+        return
+    if new.get("release") and new["release"] != row.get("release"):
+        row["release"], row["release_url"] = new["release"], ""  # the saved link was for the other release
+    if not read:
+        return
+    for c in PAGE_COLUMNS:
+        if new.get(c):
+            row[c] = new[c]
+    if to_int(new.get("votes") or "") != "" and not new.get("votes_estimated"):
+        row["votes"], row["votes_estimated"] = str(to_int(new["votes"])), ""
+
+
 def preview(text: str) -> str:
     """The text as the list page shows it: one line, 200 characters and "..." when it is longer."""
     line = " ".join((text or "").split())
@@ -374,7 +402,8 @@ def preview(text: str) -> str:
 
 def merge_rows(rows: list[dict], exported: list[dict]) -> tuple[list[dict], int, int]:
     """CSV rows plus one export's rows: (rows, added, updated). One row per idea. A real vote count is never
-    replaced; a new row, or one whose votes were an estimate, gets points / 10 and votes_estimated = yes.
+    replaced by an estimate, only by the count on the idea's own page (keep_page()); a new row, or one whose votes
+    were an estimate, gets points / 10 and votes_estimated = yes.
     Points, status, sub-status and category follow the export, the newer reading; an empty cell changes nothing.
     keep_text() decides on the text."""
     merged = [dict(r) for r in rows]
@@ -394,6 +423,7 @@ def merge_rows(rows: list[dict], exported: list[dict]) -> tuple[list[dict], int,
                 row[c] = new[c]
         # `snippet` is the name in browser pulls saved before issue #118.
         keep_text(row, new.get("text") or new.get("snippet") or "", new.get("text_status") or "")
+        keep_page(row, new)
         if not row.get("posted_date"):
             row["posted_date"] = new["posted_date"]
         points = to_int(row.get("points", ""))
@@ -433,16 +463,19 @@ def save_rows(path: Path, rows: list[dict]) -> None:
 
 
 def save_idea(path: Path, url: str, card: dict) -> None:
-    """Put the text of one idea's own page into the list, at once. An idea whose page holds no text is done too:
-    there is nothing more to read. Points and status stay as the list gave them, because the review compares those
-    from one reading of the list to the next."""
+    """Put the text of one idea's own page into the list, at once, with its votes, Salesforce's reply, the release and
+    the idea it was merged into (issue #152). An idea whose page holds no text is done too: there is nothing more to
+    read. Points and status stay as the list gave them, because the review compares those from one reading of the list
+    to the next."""
     def edit(row):
         keep_text(row, card["text"], PAGE)
         if not card["text"] and not row.get("text"):
             row["text_status"] = PAGE
+        keep_page(row, {**card, "page_read": card.get("page_read") or f"{datetime.now():%Y-%m-%d}"})
         return row
 
     if path.suffix == idea_db.SUFFIX:
+        idea_db.upgrade(path, LIST_COLUMNS)  # the page is not opened again, so no value may be dropped here
         idea_db.change(path, url, edit)
     else:
         save_rows(path, [edit(r) if r["url"] == url else r for r in read_rows(path)])
@@ -571,12 +604,12 @@ def main(argv: list[str]) -> int:
         if not files:
             print(f"No new {EXPORT_GLOB} in {ie.get('exports_dir')}.")
             return 1
-        move_old_list(cfg)
         target = local_path(cfg) or ROOT / ie["csv_path"]
-        if not target.exists() and target != ROOT / ie["csv_path"]:
-            # First merge: start from the committed starter rows, so their real vote counts are kept.
-            save_rows(target, read_rows(ROOT / ie["csv_path"]))
         try:
+            move_old_list(cfg)
+            if not target.exists() and target != ROOT / ie["csv_path"]:
+                # First merge: start from the committed starter rows, so their real vote counts are kept.
+                save_rows(target, read_rows(ROOT / ie["csv_path"]))
             merge_exports(target, files)
         except sqlite3.Error as e:
             raise SystemExit(f"Could not read or write {target} ({e}). Nothing was changed. If it says the file is not a "

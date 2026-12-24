@@ -391,7 +391,7 @@ For IdeaExchange, make a file `data/ideaexchange.csv` with these columns (the fi
 title,url,points,votes,status,posted_date,comments,substatus
 ```
 
-Four more columns are optional: `category`, `votes_estimated` (`yes` when the votes are points / 10), `text` (what the idea says) and `text_status` (`full page` when read from the idea's own page, `list` or `cut off` when it comes from a list page; older files say `full`). You don't need to type ideas by hand: see "Add ideas with the Chrome extension" below.
+Four more columns are optional: `category`, `votes_estimated` (`yes` when the votes are points / 10), `text` (what the idea says) and `text_status` (`full page` when read from the idea's own page, `list` or `cut off` when it comes from a list page; older files say `full`). The full list on your PC has five more, filled from the idea's own page: `update_text` (Salesforce's reply), `release`, `release_url`, `merged_into` and `page_read` (the date the page was read). You don't need to type ideas by hand: see "Add ideas with the Chrome extension" below.
 
 One idea per line. `votes` is the score: the vote count shown on the idea's own page (roughly 1 vote = 10 points; the site's count is not exactly points / 10). `status` is the main status the site shows (Open, In Development, Delivered, Archived); it drives the ranking through `scoring.status_weights`, where Delivered, Archived and Not Planned count a quarter. `substatus` is the site's second status line (Partial, Not Planned, Complete, Building, Submitted, Never, On Roadmap, Beta Testing); it is printed under the row and never changes the weight. The column may be left out of an older file. Leave a cell empty if the site does not show it.
 
@@ -415,7 +415,7 @@ To see what the saved ideas say, search them on their own. It works offline and 
 D:\Projects\Pain_Point_Finder\.venv\Scripts\python.exe D:\Projects\Pain_Point_Finder\ppf.py ideas search "fault email"
 ```
 
-Put the words in one pair of quotes. An idea matches when every word is in its title or its text. Ideas with all the words in the title come first, then those with a word only in the text, then those where a word is only part of a longer title word ("fault" in "default"). Inside each group the most votes come first. "report" also finds "reports" and "reporting". The word "salesforce" is skipped, because every idea is about it.
+Put the words in one pair of quotes. An idea matches when every word is in its title, its text or Salesforce's reply. Ideas with all the words in the title come first, then those with a word only in the text, then those with a word only in the reply (`found in: Salesforce's reply`), then those where a word is only part of a longer title word ("fault" in "default"). Inside each group the most votes come first. "report" also finds "reports" and "reporting". The word "salesforce" is skipped, because every idea is about it.
 
 | Flag | What it does |
 |---|---|
@@ -428,7 +428,9 @@ Put the words in one pair of quotes. An idea matches when every word is in its t
 
 You can leave the words out when you give a filter. A name you type in part works too, and a name that fits nothing prints the ones you can choose from.
 
-Each idea says **Full text** (read from the idea's own page), **Text cut off by the site's list** (the site's list page shows only the first 200 characters), **Text from the site's list, may be only a part** (a short list text: the list often shows a later paragraph instead of the start, so it is not the whole idea) or **No text saved**. To get the rest, pull its category (see [Pull one category with the full text](#pull-one-category-with-the-full-text)) or save one idea from its own page (see "Add ideas with the Chrome extension").
+Each idea says **Full text** (read from the idea's own page), **Text cut off by the site's list** (the site's list page shows only the first 200 characters), **Text from the site's list, may be only a part** (a short list text: the list often shows a later paragraph instead of the start, so it is not the whole idea) or **No text saved**. To get the rest, pull its category (see [Pull one category with the full text](#pull-one-category-with-the-full-text)), read only the ideas your search found (see [Read the full text of search matches](#read-the-full-text-of-search-matches)) or save one idea from its own page (see "Add ideas with the Chrome extension").
+
+Once an idea's own page was read, the search also shows Salesforce's reply, the release with a link to its release notes, and the idea it was merged into. It does not say whether a merged idea's votes were added to the other idea, because that was not checked.
 
 **Where the ideas are.** The full list is one SQLite file, `data/ideaexchange.db`, on this PC only. Until issue #119 it was `data/ideaexchange_local.csv`. The first command that needs the list builds the database from that file, checks that every row is the same, and moves the old file to `data/ideaexchange/backup/`. You do nothing.
 
@@ -487,11 +489,22 @@ Tell Claude "pull Slack", or type it yourself. Save and close the workbook first
 ```
 
 - `status` works offline. For each category it shows the ideas saved, how many have their full text (read from the idea's own page) and how many are left. With a category name it lists the sub-categories.
-- `pull` takes one category or one sub-category. It reads the list as `refresh` does, then opens each idea whose own page has not been read yet, most points first, and saves the full text. That includes ideas with a short text from the list, because the list often shows only one paragraph. One idea takes about 8 seconds (measured 2026-12-21), so 150 ideas take about 20 minutes. It waits at least 3 seconds before each page. It saves no names and no comments.
+- `pull` takes one category or one sub-category. It reads the list as `refresh` does, then opens each idea whose own page has not been read yet, most points first, and saves the full text. That includes ideas with a short text from the list, because the list often shows only one paragraph. One idea takes about 8 seconds (measured 2026-12-21), so 150 ideas take about 20 minutes. It waits at least 3 seconds before each page. With the text it saves the exact votes, Salesforce's reply, the release and the idea it was merged into. It saves no comments, no poster and no staff name; a name that someone typed inside the text itself stays in it.
 - Every text is saved at once. After a stop, run the same command again: finished ideas are not opened again, and a list read in the last 24 hours is not read again. `--restart` reads the list again.
 - `--hours 2` ends the run after about two hours. Without it the run goes on until the category is done.
 - If Chrome hangs or closes, the command restarts it and goes on. It gives up after 3 tries in a row without progress. If the site refuses or says there are too many requests, it stops at once and tries nothing again. Wait before you run it again.
 - The last lines say what is saved, what is left and why the run stopped. Ideas the site no longer shows are listed there and stay under "left".
+
+#### Read the full text of search matches
+
+When you want the whole text of a few ideas, not of a category, use the words and filters of `ideas search`:
+
+```powershell
+.\.venv\Scripts\python.exe ppf.py ideas read "fault email" --limit 10
+.\.venv\Scripts\python.exe ppf.py ideas read "report" --category Sales --status Open --hours 1
+```
+
+It opens Chrome and reads only the matches whose own page was not read yet, most votes first. First it says how many ideas match, how many it will open and about how long that takes. **Without `--limit` it opens every unread match**, so look at that line; Ctrl+C stops it, and what was read is saved. It ends with `read X of Y`. The waits, the stops and the rerun work as in `pull`. `ideas search` itself never goes online.
 
 The Excel tests run with the normal suite. To run the optional offline browser tests, use the following in a PowerShell session with the browser dependency installed. The tests serve simulated pages, block external requests and use temporary workbooks.
 
@@ -526,7 +539,7 @@ Save one idea with its full text:
 1. Open the idea's own page and wait until its text shows.
 2. Click the extension, then **Save this idea**.
 
-The popup says how many characters it saved. Its `text_status` is `full page`. The file has the title, link, category, status, points, posted date and full text. Names, comments and Salesforce's update are left out.
+The popup says how many characters it saved. Its `text_status` is `full page`. The file has the title, link, category, status, points, exact votes, posted date and full text, and Salesforce's reply, the release and the merged-into link when the page shows them. Names and comments are left out.
 
 After you change the extension's files, open `chrome://extensions` and click its reload arrow.
 

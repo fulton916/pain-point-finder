@@ -12,7 +12,7 @@ const stopButton = $("stop");
 const wantBox = $("want");
 const result = $("result");
 const count = (n) => `${n.toLocaleString("en-US")} ${n === 1 ? "idea" : "ideas"}`;
-const NAMES = { points: "points", status: "status", substatus: "sub-status", posted_date: "posted date", category: "category", text: "idea text" };
+const NAMES = { points: "points", status: "status", substatus: "sub-status", posted_date: "posted date", category: "category", text: "idea text", votes: "votes" };
 let tabId = null;
 let ideaPage = false;
 
@@ -112,7 +112,7 @@ stopButton.addEventListener("click", () => inPage(() => { if (globalThis.ideaExp
   if (ideaPage) {
     tabId = tab.id;
     $("heading").textContent = "Save this idea";
-    $("hint").textContent = "Saves this idea and its full text to a CSV file in your Downloads folder. Comments and names are left out.";
+    $("hint").textContent = "Saves this idea, its full text and Salesforce's reply to a CSV file in your Downloads folder. Comments and names are left out.";
     $("wantLabel").hidden = wantBox.hidden = true;
     button.textContent = "Save this idea";
     return;
