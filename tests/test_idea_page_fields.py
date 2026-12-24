@@ -105,7 +105,7 @@ class Fields(pulls.Pull):
         site = Site([])
         code, out = self.run_on(site, "read", "agents", "--limit", "3")
         self.assertEqual((code, site.asked, site.opened), (0, [], [1, 2, 3]))
-        self.assertIn("6 ideas match. 0 already read. Opening 3 of the 6 not read yet, most votes first, about 24 seconds.", out)
+        self.assertIn("6 ideas match. 0 already read. Opening 3 of the 6 not read yet, most votes first, about 33 seconds.", out)
         self.assertIn("read 3 of 3. 3 matching ideas are still not read.", out)
         site = Site([])
         self.assertIn("read 3 of 3. 0 matching", self.run_on(site, "read", "agents", "--status", "open")[1])
@@ -135,6 +135,8 @@ class Fields(pulls.Pull):
         self.assertTrue(collector.all_there(full))
         for missing in ({"text": ""}, {"votes": ""}, {"status": "Delivered"}, {"substatus": "Merged"}):
             self.assertFalse(collector.all_there({**full, **missing}), missing)
+        self.assertEqual([collector.patience(i) for i in ({**full, "update_text": "Yes."}, full, {**full, "votes": ""})],
+                         [collector.STEADY, collector.REPLY_WAIT, collector.SETTLE])
 
 
 for name in [n for n in vars(pulls.Pull) if n.startswith("test_")]:

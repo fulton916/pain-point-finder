@@ -27,7 +27,8 @@ DELAY = 3
 RESUME_HOURS = 24  # older saved progress would be recorded as today's points and statuses
 STALL = 120  # no sign of life from the page for this long: Chrome hangs, and Playwright itself would wait forever
 SETTLE = 5  # an idea still missing a field this long after the list stopped changing is kept as it is
-STEADY = 1.5  # an idea page must stay the same this long: Salesforce's reply can arrive after the text (#152)
+STEADY = 1.5  # an idea page must stay the same this long before it is taken
+REPLY_WAIT = 3  # and this long while it shows no reply from Salesforce: one came 0.8 s after the text (2026-12-24, #152)
 EXTRACTOR = ROOT / "extension" / "extract.js"
 # The page address holds the filters. Each group is one status box as the site ticks it (checked 2026-12-21).
 STATUSES = ("submitted,not-planned,on-roadmap,more-information-required", "building,beta-testing", "partial,complete",
@@ -574,6 +575,11 @@ def all_there(idea):
                 and (idea["status"] != "Delivered" or idea.get("release")))
 
 
+def patience(idea):
+    """How many seconds the page must stay the same before nothing more is expected."""
+    return SETTLE if not all_there(idea) else min(STEADY if idea.get("update_text") else REPLY_WAIT, SETTLE)
+
+
 def read_idea(page, url):
     """One idea with its full text, votes, release and Salesforce's reply from its own page, or None when the site no
     longer has it under this address. The parser reads named boxes only: no names, no comments. The page is not opened
@@ -601,7 +607,7 @@ def read_idea(page, url):
         now = state["idea"] or state["blocked"]
         if now != seen:
             seen, since = now, time.monotonic()
-        elif state["idea"] and time.monotonic() - since >= (min(STEADY, SETTLE) if all_there(state["idea"]) else SETTLE):
+        elif state["idea"] and time.monotonic() - since >= patience(state["idea"]):
             return state["idea"] if idea_key(state["idea"]["url"]) == idea_key(url) else None
         elif state["blocked"] and time.monotonic() - since >= SETTLE:
             raise Refused(TURNED_AWAY)

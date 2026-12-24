@@ -212,8 +212,18 @@ var ideaExport = (() => {
   // is beside them in the same box, and a person tagged in the words is a link to a profile; neither is read.
   const replyOf = (doc) => {
     const words = first(".idx-body", first(".idx-idea-pinned-post", doc.body));
-    return words ? fullText(words, 'a[href*="user-profile"], a[href*="/profile/"]') : "";
+    return words ? fullText(words, 'a[href*="user-profile" i], a[href*="userprofile" i], a[href*="/profile/" i]') : "";
   };
+
+  // The 15-character ids of the ideas linked inside a box.
+  function ideasIn(box) {
+    const ids = [];
+    walk(box, (n) => {
+      const id = n.localName === "a" && ((n.getAttribute("href") || "").match(IDEA_LINK) || [])[1];
+      if (id) ids.push(id.slice(0, 15));
+    });
+    return ids;
+  }
 
   // The idea this one was merged into: the link in the notice above the title, "This idea has been merged into
   // another idea..." (read 2026-12-23). Links below the title are other people's words and never count.
@@ -227,7 +237,8 @@ var ideaExport = (() => {
       // The smallest box around the link that holds the notice's words, but never one that also holds the title.
       for (let p = n; p && p !== doc.body; p = parentOf(p)) {
         if (p.nodeType !== 1) continue;
-        if (first(".idx-record-detail-title", p)) return;
+        // A box with a second idea in it can't say which of the two is meant.
+        if (first(".idx-record-detail-title", p) || ideasIn(p).some((i) => ![other, id].some((o) => o.slice(0, 15) === i))) return;
         if (/\bmerged into another idea\b/i.test(say(p))) { into = `https://ideas.salesforce.com/s/idea/${other}`; return; }
       }
     });

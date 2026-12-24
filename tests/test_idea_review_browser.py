@@ -266,8 +266,18 @@ class IdeaPage(OfflineChrome):
         self.assertEqual(self.fields(), ["2345", "Merging this one, so the votes are in one place.", "", "",
                                          "https://ideas.salesforce.com/s/idea/a0BMADEUP000055AAA"])
         self.assertNotIn("Person", str(browser.read_idea(self.page, self.URL)))
-        self.html = self.html.replace("c-notice></c-notice>", "c-none></c-none>")  # only a comment says merged
+        whole = self.html
+        box, link = '<div class="message">', '<a href="/s/idea/a0BMADEUP000066AAA/x">Previous idea</a>'
+        self.html = whole.replace(box, link + box)
+        self.assertEqual(self.fields()[-1], "https://ideas.salesforce.com/s/idea/a0BMADEUP000055AAA")
+        self.html = whole.replace(box, box + link)  # two ideas in the notice itself: never guess
         self.assertEqual(self.fields()[-1], "")
+        self.html = whole.replace("c-notice></c-notice>", "c-none></c-none>")  # only a comment says merged
+        self.assertEqual(self.fields()[-1], "")
+
+    def test_a_person_tagged_through_the_old_address_is_left_out(self):
+        self.html = self.html.replace("/s/user-profile?userid=2\">@Tagged", "/_ui/core/userprofile/UserProfilePage?u=005\">@Tagged")
+        self.assertNotIn("Tagged", self.fields()[1])
 
     def test_a_page_without_reply_release_or_notice_leaves_them_empty(self):
         self.html = self.html.replace("idx-idea-pinned-post", "x").replace("release-", "x-")

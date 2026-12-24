@@ -29,7 +29,7 @@ from idea_workbook import publish, runtime
 WORKBOOK = "IdeaExchange.xlsx"
 MAX_STALLS = 3  # Chrome restarts in a row without one idea or list read before a pull gives up
 LIST_NOTE = "Text from the site's list, may be only a part"
-SECONDS_PER_IDEA = 8  # one idea page, measured 2026-12-21 (#120)
+SECONDS_PER_IDEA = 11  # one idea page: 8 measured 2026-12-21 (#120), and up to 3 to wait for a late reply (#152)
 TEXT_CHARS = 240  # how much of an idea's text a search prints without --full
 
 
