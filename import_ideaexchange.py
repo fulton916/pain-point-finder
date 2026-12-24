@@ -377,13 +377,22 @@ def keep_text(row: dict, text: str, status: str = "") -> None:
     row["text"], row["text_status"] = text, status
 
 
+def release_order(name: str) -> tuple[int, int]:
+    """"Winter '24" -> (24, 0), so releases compare by date; (0, 0) for anything else."""
+    m = re.fullmatch(r"(Winter|Spring|Summer) '(\d\d)", name or "")
+    return (int(m[2]), ("Winter", "Spring", "Summer").index(m[1])) if m else (0, 0)
+
+
 def keep_page(row: dict, new: dict) -> None:
     """Put what an idea's own page shows beside its text into the row (issue #152). An empty value changes nothing,
-    and a page read earlier than the saved one is ignored. A list card (no `page_read`) can only bring the release."""
+    and a page read earlier than the saved one is ignored. A list card (no `page_read`) can only bring the release, and
+    over the one from the page only a later release, because the card may be from an old export."""
     read = new.get("page_read") or ""
     if read and read < (row.get("page_read") or ""):
         return
-    if new.get("release") and new["release"] != row.get("release"):
+    old = row.get("release") if row.get("page_read") and not read else ""
+    if new.get("release") and new["release"] != row.get("release") and (
+            not old or release_order(new["release"]) > release_order(old)):
         row["release"], row["release_url"] = new["release"], ""  # the saved link was for the other release
     if not read:
         return

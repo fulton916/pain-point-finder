@@ -78,6 +78,8 @@ class Fields(pulls.Pull):
         row = {**pulls.card(1), **PAGE}
         ie.keep_page(row, {"release": "Winter '24"})
         self.assertEqual(row["release_url"], PAGE["release_url"])
+        ie.keep_page(row, {"release": "Summer '23"})  # an old export merged late
+        self.assertEqual((row["release"], row["release_url"]), ("Winter '24", PAGE["release_url"]))
         ie.keep_page(row, {"release": "Spring '27"})
         self.assertEqual((row["release"], row["release_url"], row["votes"]), ("Spring '27", "", "97"))
 

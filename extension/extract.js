@@ -355,10 +355,20 @@ var ideaExport = (() => {
     }
   }
 
-  // Saves the open idea. The name matches the list exports, so the import finds the file.
-  function saveIdea(doc, address) {
-    const row = readIdea(doc, address);
+  // Saves the open idea. The name matches the list exports, so the import finds the file. Salesforce's reply can
+  // load after the text and the page is not read again later, so the page must first stay the same for a while:
+  // 1 second, or 3 while it shows no reply. After 10 seconds it is saved as it is.
+  async function saveIdea(doc, address) {
+    let row = readIdea(doc, address);
     if (!row) return null;
+    const start = Date.now();
+    let since = start;
+    while (Date.now() - since < (row.update_text ? 1000 : 3000) && Date.now() - start < 10000) {
+      await sleep(250);
+      const now = readIdea(doc, address);
+      if (!now) return null; // another idea was opened meanwhile
+      if (JSON.stringify(now) !== JSON.stringify(row)) { row = now; since = Date.now(); }
+    }
     const file = `ideaexchange-export-${stamp(new Date())}.csv`;
     download(doc, file, toCsv([row]));
     return { file, title: row.title, characters: [...row.text].length, missing: { ...missingFrom([row]), ...(row.votes ? {} : { votes: 1 }) } };

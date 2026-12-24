@@ -275,6 +275,21 @@ class IdeaPage(OfflineChrome):
         self.html = whole.replace("c-notice></c-notice>", "c-none></c-none>")  # only a comment says merged
         self.assertEqual(self.fields()[-1], "")
 
+    def test_an_idea_that_shows_just_before_the_time_is_up_is_kept(self):
+        self.html = self.html.replace("idx-votes", "x")  # no votes, so it needs the whole SETTLE
+        with patch.object(browser, "TIMEOUT", 1), patch.object(browser, "SETTLE", 2):
+            self.assertTrue(browser.read_idea(self.page, self.URL)["text"].endswith("by size"))
+
+    def test_the_extension_waits_for_a_late_reply_too(self):
+        self.page.goto(self.URL)
+        browser.add_parser(self.page)
+        got = self.page.evaluate("""async () => {
+          const box = document.querySelector("c-idea-record-detail").shadowRoot.querySelector("c-pinned").shadowRoot.querySelector(".idx-body");
+          box.style.display = "none"; setTimeout(() => { box.style.display = ""; }, 1200);
+          const real = URL.createObjectURL; let blob; URL.createObjectURL = (b) => { blob = b; return real(b); };
+          await ideaExport.saveIdea(document, location.pathname); return blob.text(); }""")
+        self.assertIn("sorting shipped", got)
+
     def test_a_person_tagged_through_the_old_address_is_left_out(self):
         self.html = self.html.replace("/s/user-profile?userid=2\">@Tagged", "/_ui/core/userprofile/UserProfilePage?u=005\">@Tagged")
         self.assertNotIn("Tagged", self.fields()[1])

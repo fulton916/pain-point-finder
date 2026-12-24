@@ -594,7 +594,8 @@ def read_idea(page, url):
     add_parser(page)
     seen = since = None
     deadline = time.monotonic() + TIMEOUT
-    while time.monotonic() < deadline:
+    # An idea that showed up just before the deadline still gets its time to finish loading.
+    while time.monotonic() < deadline + (SETTLE + 1 if isinstance(seen, dict) else 0):
         alive()
         address = urlsplit(page.url)
         # An idea's address ends in its title's words, so "login" means a sign-in page only elsewhere.
