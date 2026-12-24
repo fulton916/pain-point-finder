@@ -293,12 +293,16 @@ def review_dir(local: Path) -> Path:
     return local.parent / "ideaexchange"
 
 
+WHILE_WAITING = []  # called while a lock is awaited (the browser watchdog must know the run is alive)
+
+
 @contextmanager
 def file_lock(path: Path, wait: bool = True):
     """Hold `path` for one process at a time (issue #155). Yields True; with wait=False, False when another holds it.
     The system frees the lock when a process ends, however it ends, so a crash never leaves it stuck."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "a+b") as f:
+        waited = 0
         while True:
             try:
                 f.seek(0)
@@ -311,6 +315,11 @@ def file_lock(path: Path, wait: bool = True):
                 if not wait:
                     yield False
                     return
+                for alive in WHILE_WAITING:
+                    alive()
+                waited += 1
+                if waited == 50:
+                    log.info("ideaexchange: waiting for another run to finish saving.")
                 time.sleep(0.2)
         try:
             yield True
@@ -657,9 +666,10 @@ def main(argv: list[str]) -> int:
         target = local_path(cfg) or ROOT / ie["csv_path"]
         try:
             move_old_list(cfg)
-            if not target.exists() and target != ROOT / ie["csv_path"]:
-                # First merge: start from the committed starter rows, so their real vote counts are kept.
-                save_rows(target, read_rows(ROOT / ie["csv_path"]))
+            with list_lock(target):
+                if not target.exists() and target != ROOT / ie["csv_path"]:
+                    # First merge: start from the committed starter rows, so their real vote counts are kept.
+                    save_rows(target, read_rows(ROOT / ie["csv_path"]))
             merge_exports(target, files)
         except sqlite3.Error as e:
             raise SystemExit(f"Could not read or write {target} ({e}). Nothing was changed. If it says the file is not a "

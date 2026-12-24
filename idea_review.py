@@ -15,7 +15,7 @@ import sqlite3
 import sys
 import time
 from collections import Counter, deque
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -313,7 +313,8 @@ def _review(cfg, local: Path, results):
           f"marked new.\n{workbook}")
     for name, why in getattr(results, "partial", {}).items():
         print(f"PARTIAL: {name}. Saved what the site showed, but {why}.")
-    if results is None and any(directory.glob("pending*.json")):
+    recent = time.time() - collector.RESUME_HOURS * 3600
+    if results is None and any(p.stat().st_mtime > recent for p in directory.glob("pending*.json")):
         print("A browser pull is incomplete. The workbook shows the last saved data.")
 
 
@@ -367,7 +368,9 @@ def open_pages(local, name, find_todo, hours=None, save_list=None):
     directory = ie.review_dir(local)
     directory.mkdir(parents=True, exist_ok=True)
     failures = directory / "unreadable.json"
-    failed = set(load_json(failures, []))
+    collector.watch_refusals(directory)
+    with ie.list_lock(local):
+        failed = set(load_json(failures, []))
     run = SimpleNamespace(name=name, listed=save_list is None, opened=0, unread=[], restarts=0, why="", code=0, started=started)
     todo, stalls = None, 0
 
@@ -489,10 +492,12 @@ def read_matches(cfg, local, query, categories=(), subcategories=(), statuses=()
 
 @contextmanager
 def only_one(directory, names):
-    """Refuse a second run of the same pull or refresh; different ones run side by side (issue #155)."""
-    with ie.file_lock(directory / f"run-{collector.run_key(names)}.lock", wait=False) as mine:
-        if not mine:
-            raise ValueError(f"A run for {', '.join(names)} is already going. Wait for it, or stop it first.")
+    """One run per category at a time, its sub-categories included; other categories run side by side (#155)."""
+    with ExitStack() as held:
+        for product in sorted({collector.plain(n.partition(" - ")[0]) for n in names}):
+            key = collector.run_key([product])
+            if not held.enter_context(ie.file_lock(directory / f"run-{key}.lock", wait=False)):
+                raise ValueError(f"A run for {', '.join(names)} is already going. Wait for it, or stop it first.")
         yield
 
 
@@ -599,9 +604,11 @@ def run(args: argparse.Namespace, cfg: dict) -> int:
         directory = ie.review_dir(local)
         directory.mkdir(parents=True, exist_ok=True)
         products = None if args.all else args.categories or cfg["ideaexchange"].get("categories", ["Sales", "Service"])
-        with only_one(directory, products or ["all products"]), collector.browser() as page:
-            results = collector.pull(page, directory, products, args.restart)
-        review(cfg, local, results)
+        collector.watch_refusals(directory)
+        with only_one(directory, products or ["all products"]):
+            with collector.browser() as page:
+                results = collector.pull(page, directory, products, args.restart)
+            review(cfg, local, results)
         return 0
     except (ValueError, OSError, csv.Error, sqlite3.Error) as exc:
         log.error("IdeaExchange: %s", exc)

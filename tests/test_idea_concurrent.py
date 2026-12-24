@@ -6,6 +6,7 @@
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -67,6 +68,27 @@ class Concurrent(unittest.TestCase):
         collector.write_json(old, {"categories": ["Service"], "id": "1"})
         self.assertEqual(collector.manifest_of(self.dir, ["Service"]), old)
         self.assertNotEqual(collector.manifest_of(self.dir, ["Platform"]), old)
+
+    def test_a_refusal_in_one_run_stops_the_others_but_not_a_later_one(self):
+        self.addCleanup(setattr, collector._shared, "file", None)
+        collector.watch_refusals(self.dir)
+        collector.check_time()
+        collector.write_json(self.dir / "refused.json", time.time())  # another run was turned away
+        with self.assertRaises(collector.RefusedElsewhere):
+            collector.check_time()
+        time.sleep(0.05)
+        collector.watch_refusals(self.dir)  # started after it
+        collector.check_time()
+
+    def test_a_sub_category_waits_for_its_category(self):
+        with idea_review.only_one(self.dir, ["Service"]):
+            with self.assertRaisesRegex(ValueError, "already going"):
+                with idea_review.only_one(self.dir, ["Service - Knowledge"]):
+                    pass
+
+    def test_a_damaged_old_pending_file_is_ignored(self):
+        (self.dir / "pending.json").write_text("{", encoding="utf-8")
+        self.assertNotEqual(collector.manifest_of(self.dir, ["Service"]).name, "pending.json")
 
 
 if __name__ == "__main__":

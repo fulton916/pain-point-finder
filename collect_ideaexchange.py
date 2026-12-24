@@ -13,12 +13,13 @@ import signal
 import subprocess
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import parse_qs, quote, urlsplit
 
 from common import ROOT
+import import_ideaexchange as ie_locks
 from import_ideaexchange import IDEA_URL, idea_key
 
 SEARCH = "https://ideas.salesforce.com/s/search"
@@ -46,6 +47,10 @@ class Refused(Incomplete):
     """The site turned us away or asked us to slow down. Stop, and never try again by itself."""
 
 
+class RefusedElsewhere(Refused):
+    """Another run beside this one was turned away, so this one stops too (issue #155)."""
+
+
 class TimeUp(Exception):
     """The run's time limit has passed. What was read so far is saved."""
 
@@ -69,7 +74,14 @@ class Pulled(dict):
 def write_json(path, value):
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # two runs never share a half-written file
     tmp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
-    tmp.replace(path)
+    for attempt in range(50):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:  # another run is reading it this moment (Windows)
+            if attempt == 49:
+                raise
+            time.sleep(0.1)
 
 
 _run = SimpleNamespace(beat=0.0, until=None, refused="")  # the open browser: last sign of life, time limit, refusal
@@ -82,7 +94,26 @@ def alive():
         raise Refused(_run.refused)
 
 
+ie_locks.WHILE_WAITING.append(lambda: setattr(_run, "beat", time.monotonic()))
+
+_shared = SimpleNamespace(file=None, since=0.0)  # where runs beside each other tell of a refusal
+
+
+def watch_refusals(directory: Path):
+    """Call once when a run starts: from now on a refusal in any run on this list stops this one."""
+    _shared.file, _shared.since = directory / "refused.json", time.time()
+
+
+def refused_elsewhere():
+    try:
+        return _shared.file is not None and json.loads(_shared.file.read_text(encoding="utf-8")) >= _shared.since
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def check_time():
+    if refused_elsewhere():
+        raise RefusedElsewhere("Another run was turned away by the site, so this one stopped too. Wait before you rerun.")
     if _run.until is not None and time.monotonic() >= _run.until:
         raise TimeUp
 
@@ -129,6 +160,20 @@ DROPPED = re.compile(r"ERR_(?:CONNECTION_(?:REFUSED|RESET|CLOSED)|EMPTY_RESPONSE
 @contextmanager
 def browser(until=None):
     """A visible Chrome page. `until` (time.monotonic) is the time limit that check_time() keeps."""
+    try:
+        with _browser(until) as page:
+            yield page
+    except RefusedElsewhere:
+        raise
+    except Refused:
+        if _shared.file is not None:
+            with suppress(OSError):  # telling the others must never hide the refusal itself
+                write_json(_shared.file, time.time())
+        raise
+
+
+@contextmanager
+def _browser(until):
     try:
         from playwright.sync_api import sync_playwright, Error
     except ImportError:
@@ -509,8 +554,8 @@ def manifest_of(directory: Path, requested):
     try:
         if run_key(json.loads(old.read_text(encoding="utf-8"))["categories"]) == run_key(requested):
             return old
-    except FileNotFoundError:
-        pass
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass  # missing or damaged: not ours
     return directory / f"pending-{run_key(requested)}.json"
 
 
@@ -520,10 +565,14 @@ def pull(page, directory: Path, requested, restart=False):
     # Sub-categories first: a misspelled one is found out only on the site, and should not cost a long list.
     names = sorted(resolve(controls, requested), key=lambda n: n in controls)
     manifest = manifest_of(directory, requested)
+    if requested is None and not manifest.exists():
+        manifest = manifest_of(directory, names)  # an old pending.json lists every category by name
     job = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() and not restart else None
     if job and time.time_ns() - int(job["id"]) > RESUME_HOURS * 3600 * 10**9:
         print(f"The unfinished refresh is more than {RESUME_HOURS} hours old, so this one starts over.")
         job = None
+    if job and sorted(job["categories"]) == sorted(names):
+        names = job["categories"]  # the checkpoints are numbered in this order
     if job:
         if job["categories"] != names:
             raise ValueError(f"An unfinished refresh covers {', '.join(job['categories'])}. "
