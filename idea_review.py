@@ -15,7 +15,7 @@ import sqlite3
 import sys
 import time
 from collections import Counter, deque
-from contextlib import closing
+from contextlib import ExitStack, closing, contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -275,6 +275,11 @@ def last_snapshot(local):
 
 
 def review(cfg, local: Path, results=None):
+    with ie.list_lock(local):  # it reads the whole list and writes it back
+        _review(cfg, local, results)
+
+
+def _review(cfg, local: Path, results):
     directory = ie.review_dir(local)
     history = directory / "history"
     history.mkdir(parents=True, exist_ok=True)
@@ -301,14 +306,15 @@ def review(cfg, local: Path, results=None):
             ie.save_rows(local, [{**idea, **texts[key]} for key, idea in state["ideas"].items()])
         collector.write_json(directory / "imports.json", imports)
         collector.write_json(history / (now.replace(":", "") + ".json"), state)
-        if results is not None:
-            (directory / "pending.json").unlink(missing_ok=True)
+        if manifest := getattr(results, "manifest", None):
+            manifest.unlink(missing_ok=True)
     publish(workbook, state)
     print(f"{len(state['ideas']):,} saved ideas. {sum(r['new'] for r in state['ideas'].values()):,} "
           f"marked new.\n{workbook}")
     for name, why in getattr(results, "partial", {}).items():
         print(f"PARTIAL: {name}. Saved what the site showed, but {why}.")
-    if (directory / "pending.json").exists():
+    recent = time.time() - collector.RESUME_HOURS * 3600
+    if results is None and any(p.stat().st_mtime > recent for p in directory.glob("pending*.json")):
         print("A browser pull is incomplete. The workbook shows the last saved data.")
 
 
@@ -362,14 +368,19 @@ def open_pages(local, name, find_todo, hours=None, save_list=None):
     directory = ie.review_dir(local)
     directory.mkdir(parents=True, exist_ok=True)
     failures = directory / "unreadable.json"
-    failed = set(load_json(failures, []))
+    collector.watch_refusals(directory)
+    with ie.list_lock(local):
+        failed = set(load_json(failures, []))
     run = SimpleNamespace(name=name, listed=save_list is None, opened=0, unread=[], restarts=0, why="", code=0, started=started)
     todo, stalls = None, 0
 
     def note(url, bad):
         if bad != (url in failed):
             (failed.add if bad else failed.discard)(url)
-            collector.write_json(failures, sorted(failed))
+            with ie.list_lock(local):  # another pull notes its own ideas in the same file
+                noted = set(load_json(failures, []))
+                (noted.add if bad else noted.discard)(url)
+                collector.write_json(failures, sorted(noted))
 
     while True:
         current = None
@@ -459,7 +470,8 @@ def read_matches(cfg, local, query, categories=(), subcategories=(), statuses=()
                          "Make it first: python import_ideaexchange.py --merge")
     matches = matching(cfg, query, categories, subcategories, statuses)[3]
     if ie.export_files(cfg):  # a match may be in a new export only, and a page can be saved only for an idea in the list
-        ie.save_rows(local, ie.saved_rows(cfg))
+        with ie.list_lock(local):
+            ie.save_rows(local, ie.saved_rows(cfg))
     unread = sorted((r for r in matches if not has_text(r)), key=lambda r: (-(votes_of(r)[0] or 0), r["url"]))
     planned = 0
 
@@ -478,6 +490,17 @@ def read_matches(cfg, local, query, categories=(), subcategories=(), statuses=()
     return run.code
 
 
+@contextmanager
+def only_one(directory, names):
+    """One run per category at a time, its sub-categories included; other categories run side by side (#155)."""
+    with ExitStack() as held:
+        for product in sorted({collector.plain(n.partition(" - ")[0]) for n in names}):
+            key = collector.run_key([product])
+            if not held.enter_context(ie.file_lock(directory / f"run-{key}.lock", wait=False)):
+                raise ValueError(f"A run for {', '.join(names)} is already going. Wait for it, or stop it first.")
+        yield
+
+
 def pull(cfg, local, name, hours=None, restart=False):
     """One category: its missing ideas through the refresh, then the full text of each idea that has none yet.
     Every text is saved at once, so a stopped pull carries on where it was. Returns the exit code."""
@@ -488,6 +511,11 @@ def pull(cfg, local, name, hours=None, restart=False):
     runtime()
     directory = ie.review_dir(local)
     directory.mkdir(parents=True, exist_ok=True)
+    with only_one(directory, [name]):
+        return _pull(cfg, local, directory, name, hours, restart)
+
+
+def _pull(cfg, local, directory, name, hours, restart):
     before = ie.read_rows(local) if local.exists() else []
     places = {r.get("category") or "" for r in before}
     if not restart and " - " not in name and not any(collector.same_place(p, name) for p in places):
@@ -496,7 +524,7 @@ def pull(cfg, local, name, hours=None, restart=False):
             raise ValueError(f"{name!r} is a sub-category. Use: {' or '.join(repr(p) for p in inside)}. "
                              "If the site has a category of that name too, add --restart.")
     if restart:
-        (directory / "pending.json").unlink(missing_ok=True)
+        collector.manifest_of(directory, [name]).unlink(missing_ok=True)
     listed = False
     if before and not restart:
         known, read = list_read(last_snapshot(local), name)
@@ -568,16 +596,19 @@ def run(args: argparse.Namespace, cfg: dict) -> int:
         if args.action == "review":
             review(cfg, local)
             return 0
-        with collector.browser() as page:
-            if args.action == "categories":
+        if args.action == "categories":
+            with collector.browser() as page:
                 print("\n".join(collector.filter_options(page)))
-                return 0
-            runtime()
-            directory = ie.review_dir(local)
-            directory.mkdir(parents=True, exist_ok=True)
-            products = None if args.all else args.categories or cfg["ideaexchange"].get("categories", ["Sales", "Service"])
-            results = collector.pull(page, directory, products, args.restart)
-        review(cfg, local, results)
+            return 0
+        runtime()
+        directory = ie.review_dir(local)
+        directory.mkdir(parents=True, exist_ok=True)
+        products = None if args.all else args.categories or cfg["ideaexchange"].get("categories", ["Sales", "Service"])
+        collector.watch_refusals(directory)
+        with only_one(directory, products or ["all products"]):
+            with collector.browser() as page:
+                results = collector.pull(page, directory, products, args.restart)
+            review(cfg, local, results)
         return 0
     except (ValueError, OSError, csv.Error, sqlite3.Error) as exc:
         log.error("IdeaExchange: %s", exc)
