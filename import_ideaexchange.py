@@ -41,10 +41,16 @@ import re
 import shutil
 import sqlite3
 import sys
-from contextlib import closing
+import time
+from contextlib import closing, contextmanager
 from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote
+
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 
 import idea_db
 from common import (
@@ -287,6 +293,39 @@ def review_dir(local: Path) -> Path:
     return local.parent / "ideaexchange"
 
 
+@contextmanager
+def file_lock(path: Path, wait: bool = True):
+    """Hold `path` for one process at a time (issue #155). Yields True; with wait=False, False when another holds it.
+    The system frees the lock when a process ends, however it ends, so a crash never leaves it stuck."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+b") as f:
+        while True:
+            try:
+                f.seek(0)
+                if os.name == "nt":
+                    msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if not wait:
+                    yield False
+                    return
+                time.sleep(0.2)
+        try:
+            yield True
+        finally:
+            if os.name == "nt":  # closing alone may free it late on Windows
+                f.seek(0)
+                msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+
+
+def list_lock(local: Path):
+    """Taken around every read-then-write of the full list and the files beside it, so two runs never undo each
+    other. Never take it twice in one process."""
+    return file_lock(review_dir(local) / "list.lock")
+
+
 def export_id(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -444,16 +483,17 @@ def merge_rows(rows: list[dict], exported: list[dict]) -> tuple[list[dict], int,
 def merge_exports(csv_path: Path, files: list[Path]) -> int:
     """`--merge`: write the exports into the list, most points first. Every file is read before anything is
     written, and the list is replaced in one step, so a bad file leaves it as it was."""
-    rows = read_rows(csv_path) if csv_path.exists() else []
-    for path in files:
-        try:
-            exported = read_export(path)
-        except (ValueError, OSError, csv.Error) as e:
-            raise SystemExit(f"{path}: {e}. Nothing was written.")
-        rows, added, updated = merge_rows(rows, exported)
-        print(f"{path.name}: {len(exported)} ideas, {added} new, {updated} already there")
-    save_rows(csv_path, rows)
-    print(f"{csv_path.name}: {len(rows)} of about {POOL_SIZE} ideas")
+    with list_lock(csv_path):
+        rows = read_rows(csv_path) if csv_path.exists() else []
+        for path in files:
+            try:
+                exported = read_export(path)
+            except (ValueError, OSError, csv.Error) as e:
+                raise SystemExit(f"{path}: {e}. Nothing was written.")
+            rows, added, updated = merge_rows(rows, exported)
+            print(f"{path.name}: {len(exported)} ideas, {added} new, {updated} already there")
+        save_rows(csv_path, rows)
+        print(f"{csv_path.name}: {len(rows)} of about {POOL_SIZE} ideas")
     return len(rows)
 
 
@@ -483,11 +523,12 @@ def save_idea(path: Path, url: str, card: dict) -> None:
         keep_page(row, {**card, "page_read": card.get("page_read") or f"{datetime.now():%Y-%m-%d}"})
         return row
 
-    if path.suffix == idea_db.SUFFIX:
-        idea_db.upgrade(path, LIST_COLUMNS)  # the page is not opened again, so no value may be dropped here
-        idea_db.change(path, url, edit)
-    else:
-        save_rows(path, [edit(r) if r["url"] == url else r for r in read_rows(path)])
+    with list_lock(path):
+        if path.suffix == idea_db.SUFFIX:
+            idea_db.upgrade(path, LIST_COLUMNS)  # the page is not opened again, so no value may be dropped here
+            idea_db.change(path, url, edit)
+        else:
+            save_rows(path, [edit(r) if r["url"] == url else r for r in read_rows(path)])
 
 
 NOT_FOUND = "{} not found; make it by hand (see README)."

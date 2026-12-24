@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -66,7 +67,7 @@ class Pulled(dict):
 
 
 def write_json(path, value):
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")  # two runs never share a half-written file
     tmp.write_text(json.dumps(value, ensure_ascii=False), encoding="utf-8")
     tmp.replace(path)
 
@@ -496,12 +497,29 @@ def split(page, name, capped, folder: Path):
     return list((found | outside).values()), "; ".join(reasons)
 
 
+def run_key(requested):
+    """One name for one pull, whatever its spelling, so two different pulls never share a file (issue #155)."""
+    return hashlib.sha1("|".join(sorted(plain(n) for n in requested or ["all products"])).encode("utf-8")).hexdigest()[:12]
+
+
+def manifest_of(directory: Path, requested):
+    """The file that notes this pull's unfinished list. Before #155 every pull used pending.json; one of those that
+    is about these names is still ours."""
+    old = directory / "pending.json"
+    try:
+        if run_key(json.loads(old.read_text(encoding="utf-8"))["categories"]) == run_key(requested):
+            return old
+    except FileNotFoundError:
+        pass
+    return directory / f"pending-{run_key(requested)}.json"
+
+
 def pull(page, directory: Path, requested, restart=False):
     """Save each category independently. The caller publishes a snapshot only after all succeed."""
     controls = filter_options(page)
     # Sub-categories first: a misspelled one is found out only on the site, and should not cost a long list.
     names = sorted(resolve(controls, requested), key=lambda n: n in controls)
-    manifest = directory / "pending.json"
+    manifest = manifest_of(directory, requested)
     job = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() and not restart else None
     if job and time.time_ns() - int(job["id"]) > RESUME_HOURS * 3600 * 10**9:
         print(f"The unfinished refresh is more than {RESUME_HOURS} hours old, so this one starts over.")
@@ -516,6 +534,7 @@ def pull(page, directory: Path, requested, restart=False):
     folder = directory / "checkpoints" / job["id"]
     folder.mkdir(parents=True, exist_ok=True)
     data = Pulled()
+    data.manifest = manifest  # removed once the result is saved
     for i, name in enumerate(names):
         path = folder / f"{i}.json"
         if path.exists():
