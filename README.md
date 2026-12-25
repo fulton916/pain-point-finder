@@ -47,7 +47,7 @@ If PowerShell refuses to run the script, run this once, then try again:
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-Install the three packages the tool needs:
+Install the four packages the tool needs:
 
 ```powershell
 pip install -r requirements.txt
