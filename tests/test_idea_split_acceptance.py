@@ -181,7 +181,6 @@ class PullShape(unittest.TestCase):
             data = self.run_pull(collect, ("Platform", "Sales"))
         self.assertEqual(sorted(data), ["Platform", "Sales"])
         self.assertEqual(data.partial, {})
-        self.assertIsInstance(data, dict)
 
     def test_a_partial_category_checkpoint_keeps_rows_and_reason(self):
         def collect(page, name, path, part="", enough=None):

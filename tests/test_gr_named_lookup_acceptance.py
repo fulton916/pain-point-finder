@@ -144,8 +144,7 @@ class DoneWhen2MissingNameGetsAHeaderNoteOthersStillPrint(unittest.TestCase):
     def test_header_note_names_the_missing_repository_and_the_other_still_prints(self):
         rc, out = run_cli(argv(f"{NEBULA},nobody/no-such-repo"), FakeNet())
         self.assertEqual(rc, 0, out)
-        self.assertEqual(out.count("github_repos: nobody/no-such-repo not found"), 2 - 1 + 1 if False else out.count(
-            "github_repos: nobody/no-such-repo not found"))
+        self.assertEqual(out.count("github_repos: nobody/no-such-repo not found"), 2)  # the Sources line and the notes line
         header = [l for l in out.splitlines() if l.startswith("Sources:")][0]
         self.assertIn("github_repos: nobody/no-such-repo not found", header)
         self.assertEqual([row[5] for row in rows(out)], [NEBULA])

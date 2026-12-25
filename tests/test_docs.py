@@ -35,9 +35,10 @@ class SkillDocsTest(unittest.TestCase):
         readme = README.read_text(encoding="utf-8")
         for flag in search_flags():
             with self.subTest(flag=flag):
-                self.assertIn(flag, skill, f"{flag} missing from SKILL.md")
-                self.assertIn(flag, flags, f"{flag} missing from references/flags.md")
-                self.assertIn(flag, readme, f"{flag} missing from README.md")
+                whole = rf"(?<![\w-]){re.escape(flag)}(?![\w-])"  # a longer flag must not stand in for this one
+                self.assertRegex(skill, whole, f"{flag} missing from SKILL.md")
+                self.assertRegex(flags, whole, f"{flag} missing from references/flags.md")
+                self.assertRegex(readme, whole, f"{flag} missing from README.md")
 
     def test_skill_mentions_every_source_and_unit(self):
         skill = SKILL.read_text(encoding="utf-8")
