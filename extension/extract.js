@@ -21,6 +21,7 @@ var ideaExport = (() => {
   const WAIT_FOR_ROWS_MS = 20000; // no new ideas this long after a click: the list has ended
   const IDEA_LINK = /\/s\/idea\/([a-zA-Z0-9]{15,18})(?=[/?#]|$)/;
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
+  const pointsLabel = (s) => /^(points?|pts):?$/i.test(s || ""); // the word beside the number on a list card
   const known = (list, s) => list.find((v) => v.toLowerCase() === s.toLowerCase()) || "";
 
   function isoDate(y, m, d) {
@@ -49,8 +50,7 @@ var ideaExport = (() => {
     const number = /^\d{1,3}(,\d{3})+$|^\d+$/;
     lines.forEach((line, i) => {
       const inline = line.match(/^(?:points:? )?([\d,]+) ?(?:points?|pts)?$/i);
-      const label = (s) => /^(points?|pts):?$/i.test(s || "");
-      const labelled = /points?|pts/i.test(line) || label(lines[i + 1]) || label(lines[i - 1]);
+      const labelled = /points?|pts/i.test(line) || pointsLabel(lines[i + 1]) || pointsLabel(lines[i - 1]);
       if (!row.points && inline && number.test(inline[1]) && labelled) row.points = inline[1].replace(/,/g, "");
       if (!row.posted_date) row.posted_date = parseDate(line);
       const parts = line.replace(/^(sub-?)?status:? /i, "").split(/ ?[-–—•·|:/] ?/).map(clean).filter(Boolean);
@@ -115,7 +115,8 @@ var ideaExport = (() => {
       const text = clean(textsOf(node).join(" "));
       // The page's own box for the text is always the text, even when it repeats the title or says "Created by".
       if (text && node.matches(".idea-result-description__content")) { snippet = text; return; }
-      if (!text || Object.values(row).includes(text) || /^(posted|submitted|created)\b.*\bby\b/i.test(text)
+      // A card of an idea with no description still has the "Points" label (issue #165).
+      if (!text || pointsLabel(text) || Object.values(row).includes(text) || /^(posted|submitted|created)\b.*\bby\b/i.test(text)
           || node.querySelector('a[href*="user-profile"]')) return;
       if (!fallback && !node.closest(".idea-result-description__container")) fallback = text;
     });

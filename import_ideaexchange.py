@@ -409,6 +409,12 @@ def text_label(text: str, status: str) -> str:
     return "from the list, may be a part" if status in (FULL, LIST) else "not known if full"
 
 
+def only_label(text: str, status: str) -> bool:
+    """Whether a saved text is no text: the word "Points" beside the number on a list card, which the extension took
+    for the text of an idea with no description until issue #165. On an idea's own page the word is its text."""
+    return status != PAGE and re.fullmatch(r"(points?|pts):?", (text or "").strip(), re.IGNORECASE) is not None
+
+
 def keep_text(row: dict, text: str, status: str = "") -> None:
     """Put a newly read idea text into the row (issue #118). An empty text changes nothing, a text from a
     list never replaces a whole one, nor a cut-off text a full one, and the same words without their line breaks
@@ -417,8 +423,10 @@ def keep_text(row: dict, text: str, status: str = "") -> None:
     text = (text or "").strip()
     old, was = row.get("text") or "", row.get("text_status") or ""
     status = status if status in (PAGE, FULL, LIST, CUT_OFF) else CUT_OFF if text.endswith(("...", "\u2026")) else FULL
-    if not text:
+    if not text or only_label(text, status):
         return
+    if only_label(old, was):
+        old = ""
     if old and (whole_text(old, was) and not whole_text(text, status) or was in (FULL, LIST) and status == CUT_OFF
                 or was in (FULL, LIST, PAGE) and status != PAGE and old.split() == text.split()):
         return
@@ -527,8 +535,8 @@ def save_idea(path: Path, url: str, card: dict) -> None:
     to the next."""
     def edit(row):
         keep_text(row, card["text"], PAGE)
-        if not card["text"] and not row.get("text"):
-            row["text_status"] = PAGE
+        if not card["text"] and (not row.get("text") or only_label(row["text"], row.get("text_status") or "")):
+            row["text"], row["text_status"] = "", PAGE
         keep_page(row, {**card, "page_read": card.get("page_read") or f"{datetime.now():%Y-%m-%d}"})
         return row
 

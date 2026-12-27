@@ -179,6 +179,45 @@ class Pull(unittest.TestCase):
         self.assertEqual((code, site.opened, self.full()), (0, [1, 2, 3, 4, 2], {3, 4}))
         self.assertIn("Not readable on the site (2)", out)
 
+    def test_an_idea_with_a_title_only_is_read_once(self):
+        # Until #165 the list's "Points" label was saved as the text of an idea with no description.
+        site = Site([dict(card(1), text="Points", text_status=ie.LIST), card(2)], {1: ["empty"], 2: ["empty"] * 2})
+        ie.save_rows(self.db, [dict(card(1), text="Points", text_status=ie.FULL)])
+        failures = ie.review_dir(self.db) / "unreadable.json"
+        failures.parent.mkdir(parents=True, exist_ok=True)
+        collector.write_json(failures, [card(1)["url"]])
+        code, out = self.run_on(site, "pull", "Slack", "--restart")
+        self.assertEqual((code, self.full()), (0, {1}))
+        self.assertEqual(sorted(site.opened), [1, 2, 2])  # 2 has a real list text, so its empty page is refused
+        self.assertIn("2 ideas saved, 1 with full text, 1 left", out)
+        row = next(r for r in ie.read_rows(self.db) if r["url"] == card(1)["url"])
+        self.assertEqual((row["text"], row["text_status"]), ("", ie.PAGE))
+        self.assertEqual(review.load_json(failures, []), [card(2)["url"]])
+        self.assertIn("No description, only a title", review.format_ideas(review.find_ideas(self.cfg, "Request 1")))
+        again = Site([])
+        self.run_on(again, "pull", "Slack")
+        self.assertNotIn(1, again.opened)
+
+    def test_the_points_label_does_not_stay_in_the_review(self):
+        key = ie.idea_key(card(1)["url"])
+        self.run_on(Site([card(1)]), "refresh", "--categories", "Slack")
+        before = review.last_snapshot(self.db)
+        before["ideas"][key]["snippet"] = "Points"  # as saved before #165
+        ie.save_rows(self.db, [dict(r, text="", text_status=ie.PAGE) for r in ie.read_rows(self.db)])
+        with patch.object(review, "last_snapshot", return_value=before):
+            after = review.review(self.cfg, self.db, {"Slack": [dict(card(1), text="", text_status="")]})
+        self.assertEqual((after or review.last_snapshot(self.db))["ideas"][key]["snippet"], "")
+
+    def test_the_points_label_is_a_text_only_on_the_ideas_own_page(self):
+        for text, status, kept in (("Points", ie.LIST, ""), ("points:", ie.FULL, ""), ("Points", "", ""),
+                                   ("Points", ie.PAGE, "Points"), ("Points are gone", ie.LIST, "Points are gone")):
+            row = {}
+            ie.keep_text(row, text, status)
+            self.assertEqual(row.get("text", ""), kept, (text, status))
+        row = {"text": "Points", "text_status": ie.LIST}  # a description added later replaces the label
+        ie.keep_text(row, "A description added later...", ie.CUT_OFF)
+        self.assertEqual((row["text"], row["text_status"]), ("A description added later...", ie.CUT_OFF))
+
     def test_a_sub_category_is_pulled_on_its_own(self):
         self.run_on(Site([card(1, "Service - Knowledge"), card(2, "Service - Mobile")]), "refresh", "--categories", "Service")
         site = Site([])

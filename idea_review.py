@@ -156,7 +156,7 @@ def find_ideas(cfg, query, categories=(), subcategories=(), statuses=(), limit=2
 def text_note(idea):
     """Whether the saved text is the whole idea, and whether the printed one is shorter than the saved one."""
     if not idea["text"]:
-        return "No text saved"
+        return "No description, only a title" if idea["text_whole"] else "No text saved"
     # Only a text read from the idea's own page is called full: a short list text is often a later paragraph (#150).
     note = ("Full text" if idea["text_whole"] else
             {ie.CUT_OFF: "Text cut off by the site's list", ie.FULL: LIST_NOTE, ie.LIST: LIST_NOTE}.get(idea["text_status"], "Text, not known if full"))
@@ -245,7 +245,8 @@ def snapshot(rows, previous, results, now, observed):
         changed = any(current[k] != old.get(k, "") for k in current
                       if not (row.get("page_read") and k in ("votes", "votes_estimated")))
         # The full text stays in the local list only; every snapshot would repeat it.
-        current["snippet"] = ie.preview(row.get("text")) or old.get("snippet", "")
+        snippet = ie.preview(row.get("text")) or old.get("snippet", "")
+        current["snippet"] = "" if ie.only_label(snippet, row.get("text_status") if row.get("text") else "") else snippet
         seen = key in live or key in observed or changed
         # An idea outside this run keeps its last comparison, so a Service refresh doesn't erase Sales changes.
         prior = {f"prior_{c}": old.get(c if seen else f"prior_{c}", "") for c in ("points", "status", "substatus")}
@@ -398,7 +399,8 @@ def open_pages(local, name, find_todo, hours=None, save_list=None):
                         collector.check_time()
                         current = todo[0]
                         card = collector.read_idea(page, current["url"])
-                        if card and current["text"] and not card["text"]:
+                        if (card and current["text"] and not card["text"]
+                                and not ie.only_label(current["text"], current["text_status"])):
                             raise collector.Incomplete(f"{current['url']} did not show its text.")
                         todo.popleft()
                         if card:
