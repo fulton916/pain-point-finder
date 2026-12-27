@@ -425,6 +425,8 @@ def keep_text(row: dict, text: str, status: str = "") -> None:
     status = status if status in (PAGE, FULL, LIST, CUT_OFF) else CUT_OFF if text.endswith(("...", "\u2026")) else FULL
     if not text or only_label(text, status):
         return
+    if only_label(old, was):
+        old = ""
     if old and (whole_text(old, was) and not whole_text(text, status) or was in (FULL, LIST) and status == CUT_OFF
                 or was in (FULL, LIST, PAGE) and status != PAGE and old.split() == text.split()):
         return

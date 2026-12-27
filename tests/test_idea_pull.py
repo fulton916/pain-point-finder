@@ -214,6 +214,9 @@ class Pull(unittest.TestCase):
             row = {}
             ie.keep_text(row, text, status)
             self.assertEqual(row.get("text", ""), kept, (text, status))
+        row = {"text": "Points", "text_status": ie.LIST}  # a description added later replaces the label
+        ie.keep_text(row, "A description added later...", ie.CUT_OFF)
+        self.assertEqual((row["text"], row["text_status"]), ("A description added later...", ie.CUT_OFF))
 
     def test_a_sub_category_is_pulled_on_its_own(self):
         self.run_on(Site([card(1, "Service - Knowledge"), card(2, "Service - Mobile")]), "refresh", "--categories", "Service")
