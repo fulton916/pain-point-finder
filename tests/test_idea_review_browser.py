@@ -121,6 +121,20 @@ class OfflineChrome(unittest.TestCase):
         row = browser.batch(self.page, "Sales", 0)["rows"][0]
         self.assertEqual(row["text"], "This is the sample description for item 0.")
 
+    def test_a_card_with_no_description_has_no_text(self):
+        """The label beside the number is not the idea's text (issue #165)."""
+        page = self.page
+        page.set_content("""<main><section><h3><a href="/s/idea/a0B000000000001AAA">Title only</a></h3>
+            <span>Posted 3/12/2020 by Test Person</span><b>10</b><p>Points</p><span>Open</span></section>
+          <section><h3><a href="/s/idea/a0B000000000002AAA">With text</a></h3>
+            <b>20</b><p>Points</p><span>Open</span><p>Points are hard to see.</p></section>
+          <section><h3><a href="/s/idea/a0B000000000003AAA">Really says it</a></h3><b>30</b><p>Points</p><span>Open</span>
+            <div class="idea-result-description__content">Points</div></section></main>""")
+        browser.add_parser(page)
+        rows = page.evaluate("() => ideaExport.extractPage(document).rows")
+        self.assertEqual([(r["points"], r["text"], r["text_status"]) for r in rows],
+                         [("10", "", ""), ("20", "Points are hard to see.", "list"), ("30", "Points", "list")])
+
     def test_a_card_with_a_release_gives_it(self):
         self.html = self.html.replace('<a href="/s/idea/${id}">Read more', '<div class="idea-result-details__release">'
                                       'Winter \u201924</div><a href="/s/idea/${id}">Read more')
