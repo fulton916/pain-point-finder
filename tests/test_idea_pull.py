@@ -198,6 +198,16 @@ class Pull(unittest.TestCase):
         self.run_on(again, "pull", "Slack")
         self.assertNotIn(1, again.opened)
 
+    def test_the_points_label_does_not_stay_in_the_review(self):
+        key = ie.idea_key(card(1)["url"])
+        self.run_on(Site([card(1)]), "refresh", "--categories", "Slack")
+        before = review.last_snapshot(self.db)
+        before["ideas"][key]["snippet"] = "Points"  # as saved before #165
+        ie.save_rows(self.db, [dict(r, text="", text_status=ie.PAGE) for r in ie.read_rows(self.db)])
+        with patch.object(review, "last_snapshot", return_value=before):
+            after = review.review(self.cfg, self.db, {"Slack": [dict(card(1), text="", text_status="")]})
+        self.assertEqual((after or review.last_snapshot(self.db))["ideas"][key]["snippet"], "")
+
     def test_the_points_label_is_a_text_only_on_the_ideas_own_page(self):
         for text, status, kept in (("Points", ie.LIST, ""), ("points:", ie.FULL, ""), ("Points", "", ""),
                                    ("Points", ie.PAGE, "Points"), ("Points are gone", ie.LIST, "Points are gone")):

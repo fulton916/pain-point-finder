@@ -245,7 +245,8 @@ def snapshot(rows, previous, results, now, observed):
         changed = any(current[k] != old.get(k, "") for k in current
                       if not (row.get("page_read") and k in ("votes", "votes_estimated")))
         # The full text stays in the local list only; every snapshot would repeat it.
-        current["snippet"] = ie.preview(row.get("text")) or old.get("snippet", "")
+        snippet = ie.preview(row.get("text")) or old.get("snippet", "")
+        current["snippet"] = "" if ie.only_label(snippet, row.get("text_status") if row.get("text") else "") else snippet
         seen = key in live or key in observed or changed
         # An idea outside this run keeps its last comparison, so a Service refresh doesn't erase Sales changes.
         prior = {f"prior_{c}": old.get(c if seen else f"prior_{c}", "") for c in ("points", "status", "substatus")}
