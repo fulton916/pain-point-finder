@@ -258,8 +258,10 @@ class TestDocsDescribeNewOrder(unittest.TestCase):
         self.assertIn(note.split(" Collected text")[0][:60], ppf.format_md(result))
 
     def test_scoring_md_and_claude_md(self):
-        self.assert_label_first(self.read("CLAUDE.md"), "CLAUDE.md")
+        # CLAUDE.md points at docs/scoring.md; its short summary moved there too in issue #168.
+        self.assertIn("Read `docs/scoring.md` before", self.read("CLAUDE.md"))
         text = self.read("docs/scoring.md")  # the full rules, moved out of CLAUDE.md in issue #89
+        self.assert_label_first(text.split("## The steps in short", 1)[1], "docs/scoring.md, the steps in short")
         self.assert_label_first(text, "docs/scoring.md")
         self.assertIn("comment_thresholds", text)
 

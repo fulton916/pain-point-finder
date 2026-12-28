@@ -96,3 +96,9 @@ So the G2 rule from #92 (no AI use) has no match here, but the no-robots and no-
 - It works only inside a Claude session with a web search tool, not from `python ppf.py` alone.
 
 **Prior permission: none found.** Two web searches (2026-12-17) found no public record of Salesforce granting anyone outside access to IdeaExchange data. The one related project, github.com/averyyip/Salesforce-Web-Scraper (read 2026-12-17 through the GitHub API), says it was "Project created for a Salesforce Externship": in January 2017 it read `success.salesforce.com/ideaView?id=` pages (the old IdeaExchange site, since replaced by ideas.salesforce.com) for a list of idea IDs "presorted by number of upvotes", which came from a deleted "Idea Exchange List Mastersheet.xlsx". That is work done for Salesforce with Salesforce's own list, not consent given to an outsider. Its code fits a site that no longer exists, and the repository has no license, so its code cannot be reused.
+
+## IdeaExchange CSV columns
+
+`title, url, points, votes, status, posted_date, comments, substatus, category, votes_estimated, text, text_status, update_text, release, release_url, merged_into, page_read` (from substatus on optional; `text_status` is `full page`, `list` or `cut off`, older files `full`; the last five come from the idea's page, #152; `votes_estimated` is `yes` when votes is points / 10, from a list export, issue #102)
+
+Use `votes` as the score. The estimate uses 1 vote = 10 points. `status` controls weighting. Show `substatus` in the body. Search treats Delivered with substatus Partial as Partial.

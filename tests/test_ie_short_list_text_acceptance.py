@@ -147,7 +147,7 @@ class DoneWhenTheDocsNoLongerSayAShortListTextIsWhole(unittest.TestCase):
         self.assertNotIn("(`full` or `cut off`)", t)
 
     def test_skill_names_the_part_note(self):
-        t = self.read("docs", "skill", "SKILL.md")
+        t = self.read("docs", "skill", "references", "salesforce.md")  # moved out of SKILL.md in issue #168
         self.assertIn("may be only a part", t)
         self.assertIn("text: from the list, may be a part", t)
 

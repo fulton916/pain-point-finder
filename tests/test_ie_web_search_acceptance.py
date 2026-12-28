@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-HEADING = "## Salesforce questions: look the ideas up too"
+HEADING = "# Salesforce questions: look the ideas up too"  # in references/salesforce.md since issue #168
 
 
 def flat(text):
@@ -15,7 +15,7 @@ def flat(text):
 
 
 def skill_text():
-    return (ROOT / "docs" / "skill" / "SKILL.md").read_text(encoding="utf-8")
+    return (ROOT / "docs" / "skill" / "references" / "salesforce.md").read_text(encoding="utf-8")
 
 
 def skill_section():

@@ -247,7 +247,8 @@ class DocsAcceptance(unittest.TestCase):
         self.assertIn("Refresh:", text)
 
     def test_skill_passes_the_add_topic_line_on_and_installed_copy_matches(self):
-        self.assertIn("Pass the add-topic line on", self.read("docs/skill/SKILL.md"))
+        self.assertIn("Pass the add-topic line on", self.read("docs/skill/references/salesforce.md"))  # moved in issue #168
+        self.assertIn("ideaexchange: 1 match in 30 saved ideas", self.read("docs/skill/SKILL.md"))
         installed = Path.home() / ".claude" / "skills" / "pain-point-finder"
         if not installed.exists():
             self.skipTest("skill not installed on this machine")

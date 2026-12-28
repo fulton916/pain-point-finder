@@ -80,3 +80,37 @@ Exit code `0` is normal, including zero results. Exit code `2` means a bad flag 
 ## `history`
 
 `ppf.py history` lists the past searches stored in the local database, newest first, 20 by default (`--limit 50` for more), one line each: `date | query | sources | since | records`. `query` is the question as stored (lower-cased), `sources` the sources that answered in full on that run, `since` the window, `records` how many records those sources returned together before dedupe. Check it before a search when the user may have asked before: the same words and flags within 24 hours are answered from the cache anyway, and an older entry tells you what phrasing was tried. A failed or partial source is not stored, and a run answered from the cache adds no line.
+
+## Moved from the skill's main file (issue #168)
+
+These parts were in the skill's main file until issue #168 and are here word for word. The sections above hold the same facts in full.
+
+### Trend lines in short
+
+With `--trend`, the header holds one line per source: `reddit: 2024H2 12, 2025H1 31, 2025H2 44`. Report them as counts of matching records per half-year, with the source and the window, apart from your interpretation. A source with no line was skipped or failed; a line of zeros means it was asked and found nothing. In `reddit (partial: back to 2026-09-07): 2025H1 -, ... 2026H2 12` the `-` half-years were not searched, so never read the jump after them as growth.
+
+On a GitHub issues (`github`) trend line, the `outside the window or undated` count is mostly issues created before the window but still active inside it: `gh` picks issues by last activity, the trend counts them by creation date. It is not a sign of missing data.
+
+### Reading the markdown output
+
+Progress lines go to stderr and are not part of the result. The result looks like this:
+
+```
+# Pain Point Finder: "salesforce flow"
+
+Sources: hackernews (0 records, fetched); github (6 records, fetched). Since 2024-11-25 (24m). 6 records, 6 after dedupe (0 merges, 0 dropped), showing 5. Requests sent: 2. Generated 2026-11-25T03:43:13+00:00.
+
+Rows are ordered in one block per kind (complaint, question, adoption, discussion), each ranked on its own ...
+
+## What people complain about or ask for (complaint, 5 of 6 rows)
+
+1. **[New language to detect issues in Salesforce Flow](https://github.com/pmd/pmd/issues/3413)**
+   **Moderate** · github · 7 reactions · 26 comments · date 2026-11-04 · open
+   Salesforce Flow is a visual coding tool. It offers normal programming constructs such as l...
+```
+
+Each result is three lines: the rank and link; then label, source, score in the source's unit, comments, date and status; then the first 160 characters of the post. `references/output.md` explains every field, the header sentences and the label thresholds.
+
+### Reading the JSON output
+
+`--format json` prints one object: `meta` (what was asked, `per_source` results, counts, the `note` on how rows were ranked, `attribution`, and `trend` when asked for) and `rows` (each with `kind`, `rank`, `title`, `best_url`, `evidence_label`, `sources`, `raw_score`, `comments`, `latest_activity`, `status`, `snippet` and more). Empty strings mean the source had no value. Every key is in `references/output.md`.

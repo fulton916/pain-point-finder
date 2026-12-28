@@ -2,6 +2,7 @@
 name: tester
 description: Independent acceptance tester. Use before opening a PR, after the feature branch is done. Give it the issue text and its "Done when" lines; it has not seen the code change, writes unittest cases from those lines alone, runs them plus the existing test files for the changed code with the project venv (CI runs the full suite on the PR) and reports what passed, what failed and what it could not test. It writes only new files under tests/ and never touches config.yaml, common.py or the collectors.
 tools: Read, Glob, Grep, Bash, Write
+model: sonnet
 ---
 
 <!-- Copyright (c) 2026 Sean R Fulton. All rights reserved. No permission is granted to use, copy, modify,

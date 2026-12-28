@@ -1,0 +1,6 @@
+# Copyright (c) 2026 Sean R Fulton. All rights reserved. No permission is granted to use, copy, modify,
+# or distribute this software without written permission.
+
+# The skill folder is copied byte for byte to ~/.claude/skills/pain-point-finder/ and tests compare the bytes.
+# LF in every checkout keeps the two copies the same on Windows too.
+docs/skill/** text eol=lf

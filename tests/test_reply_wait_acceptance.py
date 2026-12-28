@@ -110,7 +110,7 @@ for _name in [n for n in vars(pulls.Pull) if n.startswith("test_")]:
 
 class Line5DocsGiveTheNewFigures(unittest.TestCase):
     def test_line5_the_docs_give_the_new_wait_and_estimate(self):
-        readme, sources, skill = text_of("README.md"), text_of("docs/sources.md"), text_of("docs/skill/SKILL.md")
+        readme, sources, skill = text_of("README.md"), text_of("docs/sources.md"), text_of("docs/skill/references/salesforce.md")
         self.assertIn("about 7 seconds", readme)
         self.assertIn("from 3 seconds to 1.5", readme)
         self.assertIn("stayed the same for 1.5 seconds, with or without a reply", sources)

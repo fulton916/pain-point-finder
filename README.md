@@ -620,6 +620,7 @@ merge_and_score.py       dedupe, normalize, weight, label, write ranked.csv
 docs/skill/              the Claude skill: SKILL.md plus references/ (copy the folder to ~/.claude/skills/pain-point-finder/)
 docs/sources.md          every source in full, for anyone changing the code: endpoints, limits, terms
 docs/scoring.md          the ranking, label and output rules in full, for anyone changing the code
+docs/project.md          the goal in full, file layout, module contract, skill install step, theme step, backlog
 tests/                   unit tests for the scorer, the collectors, the store and the CLI
 .github/workflows/tests.yml  GitHub Actions: runs the unit tests on every pull request
 .claude/agents/tester.md the tester agent: writes acceptance tests from an issue's "Done when" lines before a PR opens

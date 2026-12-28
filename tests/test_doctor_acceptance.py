@@ -323,7 +323,7 @@ class DoneWhen5MockedSuite(DoctorAcceptanceBase):
 
 
 class DoneWhen6Docs(unittest.TestCase):
-    """README, CLAUDE.md (file layout), docs/scoring.md (output lines, moved there in issue #89) and
+    """README, docs/project.md (file layout, in CLAUDE.md before issue #168), docs/scoring.md (output lines, moved there in issue #89) and
     docs/skill/SKILL.md mention `doctor`; the skill tells a
     Claude caller to run it when a source errors."""
 
@@ -334,8 +334,8 @@ class DoneWhen6Docs(unittest.TestCase):
     def test_readme_mentions_doctor(self):
         self.assertIn("ppf.py doctor", self.read("README.md"))
 
-    def test_claude_md_file_layout_mentions_doctor(self):
-        text = self.read("CLAUDE.md")
+    def test_file_layout_mentions_doctor(self):
+        text = self.read("docs/project.md")
         layout = text.split("## File layout", 1)[1].split("\n## ", 1)[0]
         self.assertIn("doctor", layout)
 

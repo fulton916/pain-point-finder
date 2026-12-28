@@ -26,23 +26,24 @@ BASE_HEADINGS = [
     "## Reading the compact output",
     "## What people complain about or ask for (complaint, 2 of 2 rows)",
     "## What people use (adoption, 1 of 1 rows)",
-    "## Reading the markdown output",
-    '# Pain Point Finder: "salesforce flow"',
-    "## What people complain about or ask for (complaint, 5 of 6 rows)",
-    "## Reading the JSON output",
+    "## The other formats",  # issue #168 moved the markdown and JSON sections to references/output.md
     "## Rules for using what comes back",
     "## What was already asked",
     "## When something goes wrong",
 ]
 
 
+OUTPUT = SKILL.parent / "references" / "output.md"
+
+
 def skill_text() -> str:
     return SKILL.read_text(encoding="utf-8")
 
 
-def lines_matching(*patterns: str) -> list[str]:
+def lines_matching(*patterns: str, text: str | None = None) -> list[str]:
     """Lines (paragraphs or bullets) that match every pattern, case-insensitive."""
-    return [l for l in skill_text().splitlines() if all(re.search(p, l, re.I) for p in patterns)]
+    text = skill_text() if text is None else text
+    return [l for l in text.splitlines() if all(re.search(p, l, re.I) for p in patterns)]
 
 
 def section(heading: str) -> str:
@@ -101,15 +102,18 @@ class SkillHasEachOfTheFivePoints(unittest.TestCase):
         self.assertRegex(line, r"(?i)differ|change|vary", "the line should say the counts can change")
 
     def test_point5_trend_github_outside_window_is_mostly_issues_created_before(self):
-        hits = lines_matching(r"outside the window", r"github|`gh`")
+        # The trend lines moved to references/output.md in issue #168; SKILL.md says when to read them.
+        self.assertRegex(skill_text(), r"With `--trend`, read [^\n]*`references/output\.md`")
+        output = OUTPUT.read_text(encoding="utf-8").split("### Trend lines in short", 1)[1]
+        hits = lines_matching(r"outside the window", r"github|`gh`", text=output)
         self.assertTrue(hits, "no line about the GitHub issues trend line's 'outside the window' count")
         line = " ".join(hits)
         self.assertRegex(line, r"(?i)created before|before the window|older", "it should say they were "
                                                                               "created before the window")
         self.assertRegex(line, r"(?i)active|activity", "it should say they are still active inside the window")
         # It should be near the --trend explanation.
-        trend_idx = skill_text().index("With `--trend`")
-        self.assertLess(abs(skill_text().index(hits[0]) - trend_idx), 1500,
+        trend_idx = output.index("With `--trend`")
+        self.assertLess(abs(output.index(hits[0]) - trend_idx), 1500,
                         "the trend line note should sit next to the --trend explanation")
 
 

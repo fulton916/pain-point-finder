@@ -431,18 +431,18 @@ class DoneWhen7NotDefaultAndRunsWithGh(unittest.TestCase):
 
 
 class DoneWhen8DocsDescribeGrAndSkillCopyIsIdentical(unittest.TestCase):
-    """docs/sources.md (Sources table, rate-limit paragraph), CLAUDE.md (file layout), README and docs/skill/SKILL.md describe gr;
+    """docs/sources.md (Sources table, rate-limit paragraph), docs/project.md (file layout, in CLAUDE.md before issue #168), README and docs/skill/SKILL.md describe gr;
     the installed skill copy is byte-identical to the repo copy."""
 
     INSTALLED = Path.home() / ".claude" / "skills" / "pain-point-finder" / "SKILL.md"
     SKILL = ROOT / "docs" / "skill" / "SKILL.md"
 
-    def test_sources_table_rate_limits_and_claude_md_layout(self):
+    def test_sources_table_rate_limits_and_file_layout(self):
         text = (ROOT / "docs" / "sources.md").read_text(encoding="utf-8")
         self.assertRegex(text, r"(?m)^\| `gr` \|.*search/repositories")
         rate = next(l for l in text.splitlines() if l.startswith("Rate limits as checked"))
         self.assertRegex(rate, r"repositor", "the rate-limit paragraph does not mention repository search")
-        brief = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        brief = (ROOT / "docs" / "project.md").read_text(encoding="utf-8")
         self.assertRegex(brief, r"(?m)^collect_gh_repos\.py\s+\S")
 
     def test_readme_describes_gr(self):

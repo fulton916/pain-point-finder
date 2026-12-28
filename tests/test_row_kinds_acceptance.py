@@ -307,6 +307,7 @@ class DoneWhen5_SweepUnchangedAndDocs(unittest.TestCase):
         self._assert_describes_kinds(ROOT / "docs" / "scoring.md")  # in CLAUDE.md before issue #89
         self.assertIn("KIND", (ROOT / "docs" / "scoring.md").read_text(encoding="utf-8"))
         self.assertIn("KIND", (ROOT / "CLAUDE.md").read_text(encoding="utf-8"))
+        self.assertIn("`KIND` (one of `common.KINDS`", (ROOT / "docs" / "project.md").read_text(encoding="utf-8"))  # issue #168
 
     def test_readme_describes_kinds_and_blocks(self):
         self._assert_describes_kinds(ROOT / "README.md")
