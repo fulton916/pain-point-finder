@@ -299,7 +299,7 @@ class DocsDescribeNewOrderAndTrendMark(unittest.TestCase):
         self.assertIn("partial: back to", comments)
 
     def test_skill_describes_new_order_and_trend_mark(self):
-        self.assertIn("partial: back to", self.read("docs/skill/SKILL.md"))
+        # The trend lines moved from SKILL.md to references/output.md in issue #168 (checked below).
         text = self.read("docs/skill/references/sources.md")
         self.assertRegex(text, r"newest 90 days first")
         self.assertIn("rest of the window", text)
