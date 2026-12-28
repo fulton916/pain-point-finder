@@ -302,7 +302,9 @@ class DoneWhen5_SkillListsBsForGeneralTopics(unittest.TestCase):
         text = self.SKILL.read_text(encoding="utf-8")
         self.assertIn("`bs`", text)
         self.assertIn("bluesky", text.lower())
-        flag_rows = [line for line in text.splitlines() if line.startswith("| `--sources")]
+        self.assertIn("`bs` Bluesky", text)  # the source codes line
+        flags = (self.SKILL.parent / "references" / "flags.md").read_text(encoding="utf-8")  # the table moved in issue #169
+        flag_rows = [line for line in flags.splitlines() if line.startswith("| `--sources")]
         self.assertEqual(len(flag_rows), 1, "expected one --sources row in the skill's flag table")
         self.assertIn("`bs`", flag_rows[0])
 

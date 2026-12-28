@@ -296,12 +296,13 @@ class DoneWhen5_SweepUnchangedAndDocs(unittest.TestCase):
         with_kinds, _ = ms.rank(recs, scoring, as_of=NOW, mode="sweep", kinds={"github_repos": "adoption"})
         self.assertEqual(plain, with_kinds)
 
-    def _assert_describes_kinds(self, path: Path):
+    def _assert_describes_kinds(self, path: Path, stale_in: Path | None = None):
         text = path.read_text(encoding="utf-8")
         for kind in KIND_ORDER:
             self.assertIn(kind, text, f"{path.name} does not name the kind {kind}")
         self.assertRegex(text, r"(?i)block", f"{path.name} does not describe blocks")
-        self.assertRegex(text, r"\bstale\b", f"{path.name} does not mention status stale")
+        stale = (stale_in or path).read_text(encoding="utf-8")
+        self.assertRegex(stale, r"\bstale\b", f"{(stale_in or path).name} does not mention status stale")
 
     def test_scoring_md_describes_kinds_and_blocks(self):
         self._assert_describes_kinds(ROOT / "docs" / "scoring.md")  # in CLAUDE.md before issue #89
@@ -313,7 +314,9 @@ class DoneWhen5_SweepUnchangedAndDocs(unittest.TestCase):
         self._assert_describes_kinds(ROOT / "README.md")
 
     def test_skill_md_describes_kinds_and_blocks(self):
-        self._assert_describes_kinds(ROOT / "docs" / "skill" / "SKILL.md")
+        # The `stale` / `archived` line moved to references/sources.md ("Quoting each source's rows") in issue #169.
+        self._assert_describes_kinds(ROOT / "docs" / "skill" / "SKILL.md",
+                                     stale_in=ROOT / "docs" / "skill" / "references" / "sources.md")
 
     @unittest.skipUnless(INSTALLED_SKILL.exists(), "installed skill copy not present (CI)")
     def test_installed_skill_copy_is_identical(self):

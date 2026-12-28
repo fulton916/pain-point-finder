@@ -392,7 +392,9 @@ class ReadmeAndSkillDescribeAsAndTheInstalledSkillIsIdentical(unittest.TestCase)
         self.assertIn("App Store", text)
         self.assertIn("--apps", text)
         self.assertIn("helpful votes", text)
-        flag_rows = [l for l in text.splitlines() if l.startswith("| `--sources")]
+        self.assertIn("`as` App Store reviews", text)  # the source codes line
+        flags = (self.SKILL.parent / "references" / "flags.md").read_text(encoding="utf-8")  # the table moved in issue #169
+        flag_rows = [l for l in flags.splitlines() if l.startswith("| `--sources")]
         self.assertEqual(len(flag_rows), 1, "expected one --sources row in the skill's flag table")
         self.assertIn("`as`", flag_rows[0])
         consumer = [l for l in text.splitlines() if "`as`" in l and re.search(r"consumer|app\b|apps\b", l, re.I)]

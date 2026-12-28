@@ -71,6 +71,15 @@ class SkillDocsTest(unittest.TestCase):
         named = set(re.findall(r"`references/([\w-]+\.md)`", SKILL.read_text(encoding="utf-8")))
         self.assertEqual(named, {p.name for p in (SKILL_DIR / "references").iterdir()})
 
+    def test_readme_file_layout_names_every_module(self):
+        # Issue #171: the layout left out three modules. Every Python file in the project folder is named there.
+        readme = README.read_text(encoding="utf-8")
+        layout = readme.split("## File layout", 1)[1].split("\n## ", 1)[0]
+        modules = sorted(p.name for p in ROOT.glob("*.py"))
+        self.assertGreaterEqual(len(modules), 18)
+        for name in modules:
+            self.assertRegex(layout, rf"(?m)^{re.escape(name)}\s", f"{name} missing from the README file layout")
+
     def test_readme_puts_search_before_sweep(self):
         readme = README.read_text(encoding="utf-8")
         self.assertLess(readme.index("## 2. Search mode"), readme.index("## 4. Sweep mode"))

@@ -128,7 +128,8 @@ class DoneWhen2_BudgetIs45AndDocsUpdated(unittest.TestCase):
             with self.subTest(file=name):
                 self.assertIn("52 seconds", text, "new worst case per subreddit (about 52 seconds) not stated")
                 self.assertIn("2 minutes 50 seconds", text, "worst case for 3 subreddits not stated")
-        for name in ["docs/sources.md", "README.md", "docs/skill/SKILL.md", "docs/skill/references/sources.md"]:
+        # SKILL.md keeps the worst case; the 45-second budget behind it is in references/sources.md since issue #169.
+        for name in ["docs/sources.md", "README.md", "docs/skill/references/sources.md"]:
             with self.subTest(file=name):
                 self.assertRegex((ROOT / name).read_text(encoding="utf-8"), r"45 seconds|\(45")
 

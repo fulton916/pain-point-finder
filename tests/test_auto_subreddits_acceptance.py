@@ -308,7 +308,9 @@ class DoneWhen5_SkillSaysAnyTopicAndHowToOverride(unittest.TestCase):
 
     def test_skill_documents_the_subreddits_flag_as_the_override(self):
         self.assertIn("--subreddits", self.skill)
-        flag_rows = [line for line in self.skill.splitlines() if line.startswith("| `--subreddits")]
+        self.assertRegex(self.skill, r"run again with `--site`, `--subreddits` or `--apps`")
+        flags = (ROOT / "docs" / "skill" / "references" / "flags.md").read_text(encoding="utf-8")  # the table moved in issue #169
+        flag_rows = [line for line in flags.splitlines() if line.startswith("| `--subreddits")]
         self.assertEqual(len(flag_rows), 1, "the flags table needs one --subreddits row")
         row = flag_rows[0].lower()
         self.assertIn("reddit", row)
