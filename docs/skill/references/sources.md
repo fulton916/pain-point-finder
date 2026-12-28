@@ -3,7 +3,7 @@
 
 # Sources: what each one is, its limits and its caveats
 
-Read the paragraph for a source when you are unsure what its rows or scores prove, and the limits before a run of several searches.
+Read "Quoting each source's rows" before you quote a Reddit, Bluesky, YouTube, App Store or GitHub repository row, the paragraph for a source when you are unsure what its rows or scores prove, and the limits before a run of several searches.
 
 ## What the tool reads
 
@@ -17,7 +17,23 @@ If the project lives somewhere else, use that folder for both paths in the comma
 
 ## Rate limits and timeouts
 
+The sources are asked all at once, so a question takes about as long as its slowest source, not the sum. **With `rd` among the sources, give the call a timeout of 240000 ms** (or run it in the background). Reddit can walk for about 45 seconds per subreddit, so it takes up to about 52 seconds each, about 2 minutes 50 seconds for 3 subreddits. That is past the Bash tool's default 2-minute timeout.
+
 Keep the rate limits in mind: GitHub search allows 30 requests a minute, and each search page is one request; `gh` and `gr` share that budget (a `gr` question costs one request). GitHub Discussions come from the GraphQL API, which has its own budget of 5,000 points an hour (a search page costs 1 point, so a `gd` question costs at most 3); the tool logs what is left and backs off when GitHub says the budget is spent. Stack Exchange allows 10,000 requests a day per key and asks that the same request not be repeated within a minute, which the cache takes care of. The Reddit archive is one volunteer's server with dynamic limits; it refuses keyword searches it judges too costly with "Timeout. Maybe slow down a bit", mostly over long windows. The tool waits six seconds between subreddits and, on that answer, asks again in 90-day slices for up to about 45 seconds per subreddit, so a Reddit search takes up to about 52 seconds per subreddit, about 2 minutes 50 seconds when it asks 3 subreddits. That is past the Bash tool's default 2-minute timeout, so when `rd` is among the sources give the call a timeout of 240000 ms (or run it in the background). Bluesky publishes no request limit for its public hosts (the docs call them "generous" and answer HTTP 429 when crossed); the tool waits a second between pages. YouTube has a daily quota instead: 10,000 units a day plus 100 `search.list` calls a day, resetting at midnight Pacific time; one question spends 1 search call and about 6 units, the tool stops before `youtube.max_units` (600) and the header says what it spent. The search calls are the scarce part: at most 100 YouTube questions a day, so do not loop phrasings through `yt`. The iTunes Search API allows about 20 calls a minute; one App Store question sends one, then one request per review page (up to 3 apps, 2 pages each), a second apart. A handful of searches per question is fine; a loop over dozens of phrasings is not.
+
+## Quoting each source's rows
+
+Read these before you quote a Reddit, Bluesky, YouTube, App Store or GitHub repository row. They are rules, like the ones under "Rules for using what comes back" in SKILL.md.
+
+- **Say when a Reddit score is archived.** A Reddit row's upvotes are a snapshot from around posting time. Quote the number with "at least" or "as archived", and lean on the comment count and the text.
+- **Compare Reddit counts only between full runs.** When the archive cuts a window short, the header says so (`reddit searched only r/<name> back to <date>` or `reddit skipped r/<name>`), the answer is not cached, and asking again can return different counts (162 records, then 200, for one question on 2026-12-06). Compare two runs' Reddit counts only when neither header says the search was partial.
+- **Read Bluesky likes as spread, not size.** A post with 50 likes was seen and liked by 50 people; it does not mean 50 people have the problem. Quote the likes and replies as given, and lean on what the post says and on whether other sources show the same problem.
+- **Read YouTube likes as agreement under one video.** A comment with 400 likes was liked by 400 viewers of that video; it is one video's audience, not a count of people with the problem. Quote the likes and replies as given, name the video (the body starts with its title), keep the link, and pass on the YouTube terms line from the header when you quote a row.
+- **Treat very high YouTube likes as unverified.** Promotional comments can rank at the top (on 2026-12-06 two had 1,824 and 633 likes), and the repeated-text fold misses them when each text is different. Read the text before quoting such a row as evidence.
+- **Read App Store reviews as one product's users.** A review with 48 helpful votes was agreed with by 48 readers of that app's reviews; it says something about that app, not about the market. Quote the stars, the votes and the date as given, name the app (it ends the title in brackets), keep the link, and lean on whether several apps' reviews, or other sources, show the same problem.
+- **Read GitHub stars as interest, not pain.** A repository with 67,000 stars is widely known or used; it is not evidence that 67,000 people have a problem. Use `gr` rows to point at what people use, name the last push date and any `archived` or `stale` status, and back a pain-point claim with the other sources.
+- YouTube comments and Bluesky posts are often praise, jokes, news or promotion. Quote one as a complaint only when its text says so.
+- `stale` on a repository means no push for 24+ months; `archived` means its owners stopped work on it.
 
 ## About each source
 

@@ -603,6 +603,8 @@ store.py                 SQLite evidence store: every fetched record, every sear
 config.yaml              search defaults, topic, keywords, repos, scoring weights
 .env                     your API keys (ignored by git)
 .env.example             the key names, with no values
+requirements.txt         the Python libraries the tool needs
+requirements-ideas.txt   the extra libraries for the live IdeaExchange commands (Playwright)
 common.py                shared helpers: retry, delays, record format, JSONL files
 collect_hn.py            Hacker News collector and search source
 collect_gh.py            GitHub issues collector and search source
@@ -616,6 +618,9 @@ collect_appstore.py      App Store customer reviews collector and search source,
 extension/               Chrome extension that exports an open IdeaExchange list page, or one open idea with its full text, to CSV
 import_ideaexchange.py   IdeaExchange: local search, merging the extension's exports, and the CSV importer for sweep mode
 idea_db.py               the saved ideas as one SQLite file with full-text search
+idea_review.py           `ppf.py ideas`: search, status and the Excel review (offline); refresh, pull and read (live, through collect_ideaexchange.py)
+idea_workbook.py         writes the private Excel review workbook and reads your edits back from it
+collect_ideaexchange.py  drives the visible IdeaExchange pages for `ppf.py ideas categories`, `refresh`, `pull` and `read`; never called by search or doctor
 merge_and_score.py       dedupe, normalize, weight, label, write ranked.csv
 docs/skill/              the Claude skill: SKILL.md plus references/ (copy the folder to ~/.claude/skills/pain-point-finder/)
 docs/sources.md          every source in full, for anyone changing the code: endpoints, limits, terms

@@ -61,7 +61,7 @@ Checked 2026-12-20. [Salesforce Program Agreement, section 3](https://www.salesf
 
 ## IdeaExchange: routes to more than the top 30 ideas (issue #98)
 
-Checked 2026-12-17. The CSV holds **30 of about 48,803 ideas** (0.06%). Nothing here changes the rule "Use APIs or my CSV only"; Sean decides. Quotes are exact and under 15 words. Recheck the terms before acting on any line here.
+Checked 2026-12-17. The CSV holds **30 of about 48,803 ideas** (0.06%). Nothing here changes the rule in `CLAUDE.md`: network searches go through each source's free, official API, called by `ppf.py` and its collectors, and IdeaExchange search reads local files. The one live exception came later (Sean, 2026-12-20): the IdeaExchange pull commands `ppf.py ideas categories`, `refresh`, `pull` and `read`, when Sean asks for a pull or a test. Quotes are exact and under 15 words. Recheck the terms before acting on any line here.
 
 **Pool size: about 48,803 ideas.** `ideas.salesforce.com/s/sitemap.xml` (read 2026-12-17, 6 files fetched once by hand with curl, for counting only) lists four idea files: `sitemap-idea__c-1.xml` (20,000 URLs), `-2` (20,000), `-3` (8,770) and `-weekly` (10,382, of which 33 are not in the other three). Unique idea URLs: 48,803. All 30 ideas in the CSV are in it, including 21 Delivered and 1 Archived, so the sitemap is not limited to open ideas. It is still a floor or estimate, not a count from Salesforce: the site shows no total ("Showing results 1-50" on `/s/search`, no "of N"), and ideas the sitemap leaves out (if any, such as removed ones) are unknown. Every `lastmod` is in 2025 or 2026, so it is not a posting date.
 

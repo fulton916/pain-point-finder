@@ -548,7 +548,9 @@ class WorkStepChecks(unittest.TestCase):
         self.assertIn("### GitHub Discussions (`gd`)", readme)
         self.assertIn("--sources gh,gd", readme)
         skill = (ROOT / "docs" / "skill" / "SKILL.md").read_text(encoding="utf-8")
-        flag_rows = [l for l in skill.splitlines() if l.startswith("| `--sources")]
+        self.assertIn("`gd` GitHub Discussions", skill)  # the source codes line
+        flags = (ROOT / "docs" / "skill" / "references" / "flags.md").read_text(encoding="utf-8")
+        flag_rows = [l for l in flags.splitlines() if l.startswith("| `--sources")]  # the table moved in issue #169
         self.assertEqual(len(flag_rows), 1)
         self.assertIn("`gd`", flag_rows[0])
         references = ROOT / "docs" / "skill" / "references"  # detail moved out of SKILL.md in issue #89

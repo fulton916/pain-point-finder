@@ -195,7 +195,10 @@ class DoneWhen4DocsAndInstalledSkillAreUpdated(unittest.TestCase):
         self.sources = (Path(ROOT) / "docs" / "sources.md").read_text(encoding="utf-8")
 
     def test_skill_repos_line_no_longer_says_gh_and_gd_only(self):
-        line = [l for l in self.skill.splitlines() if l.startswith("| `--repos")][0]
+        # The flags table moved to references/flags.md in issue #169; SKILL.md names the flag and its sources.
+        self.assertRegex(self.skill, r"`--repos` \(`gh`, `gd`, `gr`\)")
+        flags = (Path(ROOT) / "docs" / "skill" / "references" / "flags.md").read_text(encoding="utf-8")
+        line = [l for l in flags.splitlines() if l.startswith("| `--repos")][0]
         self.assertNotIn("only", line.lower())
         self.assertIn("`gr`", line)
 

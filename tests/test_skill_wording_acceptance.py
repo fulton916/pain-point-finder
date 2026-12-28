@@ -40,6 +40,10 @@ def skill_text() -> str:
     return SKILL.read_text(encoding="utf-8")
 
 
+QUOTING = (SKILL.parent / "references" / "sources.md").read_text(encoding="utf-8").split(
+    "## Quoting each source's rows", 1)[1].split("\n## ", 1)[0]
+
+
 def lines_matching(*patterns: str, text: str | None = None) -> list[str]:
     """Lines (paragraphs or bullets) that match every pattern, case-insensitive."""
     text = skill_text() if text is None else text
@@ -73,7 +77,13 @@ class SkillHasEachOfTheFivePoints(unittest.TestCase):
     def test_point2_browser_extension_no_as_use_gh_gd_rd_with_repos_or_subreddits(self):
         hits = lines_matching(r"browser extension|no app store app|without an app store app")
         self.assertTrue(hits, "no line about browser extensions / products without an App Store app")
-        line = " ".join(hits)
+        self.assertRegex(" ".join(hits), r"(do not|don't|never|avoid|skip|leave out)[^.]*`as`")
+        self.assertIn("`references/flags.md`", " ".join(hits))
+        # The full line moved to references/flags.md in issue #169; SKILL.md keeps "do not use `as`" and the pointer.
+        full = lines_matching(r"browser extension|no app store app|without an app store app", r"--sources",
+                              text=(SKILL.parent / "references" / "flags.md").read_text(encoding="utf-8"))
+        self.assertTrue(full, "references/flags.md has no full line about products without an App Store app")
+        line = " ".join(full)
         self.assertRegex(line, r"(do not|don't|never|avoid|skip|leave out)[^.]*`as`",
                          "the line should say not to use `as`")
         self.assertRegex(line, r"--sources\s+gh,gd,rd", "the line should pass --sources gh,gd,rd")
@@ -85,14 +95,17 @@ class SkillHasEachOfTheFivePoints(unittest.TestCase):
                         "the browser-extension line should come before the caller reaches the flags table")
 
     def test_point3_very_high_youtube_likes_read_as_unverified_promotional(self):
-        hits = lines_matching(r"youtube", r"unverified|not verified|verify|suspect|caution")
+        # The per-source quoting rules moved to references/sources.md in issue #169; SKILL.md says when to read them.
+        self.assertRegex(skill_text(), r"Read \"Quoting each source's rows\" in `references/sources\.md` before you quote one")
+        hits = lines_matching(r"youtube", r"unverified|not verified|verify|suspect|caution", text=QUOTING)
         hits = [l for l in hits if re.search(r"promot|advert|spam|self-promo", l, re.I)]
         self.assertTrue(hits, "no line saying very high YouTube likes are unverified because promotional "
                               "comments can rank at the top")
         self.assertRegex(" ".join(hits), r"(?i)high|top|many|large")
 
     def test_point4_reddit_counts_change_when_window_cut_short_compare_only_full_runs(self):
-        hits = lines_matching(r"reddit", r"compare")
+        self.assertRegex(skill_text(), r"(?i)or compare two runs' Reddit counts")
+        hits = lines_matching(r"reddit", r"compare", text=QUOTING)  # moved to references/sources.md in issue #169
         hits = [l for l in hits if re.search(r"partial|cut[s]? .*short|short", l, re.I)]
         self.assertTrue(hits, "no line saying Reddit counts change when the archive cuts a window short")
         line = " ".join(hits)

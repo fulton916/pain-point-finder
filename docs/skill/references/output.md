@@ -114,3 +114,11 @@ Each result is three lines: the rank and link; then label, source, score in the 
 ### Reading the JSON output
 
 `--format json` prints one object: `meta` (what was asked, `per_source` results, counts, the `note` on how rows were ranked, `attribution`, and `trend` when asked for) and `rows` (each with `kind`, `rank`, `title`, `best_url`, `evidence_label`, `sources`, `raw_score`, `comments`, `latest_activity`, `status`, `snippet` and more). Empty strings mean the source had no value. Every key is in `references/output.md`.
+
+## Moved from the skill's main file (issue #169)
+
+This part was in the skill's main file until issue #169 and is here word for word. "The three lines of a markdown result" above holds the same facts in full, with every threshold.
+
+### Labels in short
+
+**Strong**: found in 2+ sources, or at or above its source's `strong` threshold with activity in the last 24 months. **Moderate**: at or above the `moderate` threshold. **Anecdotal**: the rest. Reddit and Hacker News rows can also reach Moderate on comment count alone, and an IdeaExchange idea that is still open can be Strong on votes alone, whatever its age. Hacker News, Reddit, Bluesky, YouTube, App Store and repository rows alone never go above Moderate.
