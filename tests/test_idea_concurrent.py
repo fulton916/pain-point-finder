@@ -9,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import collect_ideaexchange as collector
 import idea_review
@@ -62,6 +63,36 @@ class Concurrent(unittest.TestCase):
         b = collector.manifest_of(self.dir, ["Tableau & Analytics"])
         self.assertNotEqual(a, b)
         self.assertEqual(a, collector.manifest_of(self.dir, ["service"]))
+
+    def pull(self, category, now, rows):
+        """One list read at a fixed clock value; `rows` is what the site would show."""
+        with patch.object(collector.time, "time_ns", return_value=now), patch("builtins.print"), \
+                patch.object(collector, "filter_options", return_value={"Slack": None, "Sales": None}), \
+                patch.object(collector, "choose"), \
+                patch.object(collector, "collect", side_effect=lambda page, name, path: (
+                    collector.write_json(path, {"done": True, "rows": rows}), rows)[1]):
+            return collector.pull("page", self.dir, [category])
+
+    def test_two_pulls_in_the_same_clock_tick_do_not_share_a_folder(self):
+        """Issue #173."""
+        now = 1_800_000_000 * 10**9
+        self.assertEqual(self.pull("Slack", now, ["slack idea"]), {"Slack": ["slack idea"]})
+        self.assertEqual(self.pull("Sales", now, ["sales idea"]), {"Sales": ["sales idea"]})
+        self.assertEqual(len(list((self.dir / "checkpoints").iterdir())), 2)
+        # Each one resumes with its own rows within a day, and starts over after that.
+        hour = 3600 * 10**9
+        self.assertEqual(self.pull("Slack", now + hour, ["fresh"]), {"Slack": ["slack idea"]})
+        self.assertEqual(self.pull("Sales", now + hour, ["fresh"]), {"Sales": ["sales idea"]})
+        self.assertEqual(self.pull("Slack", now + 25 * hour, ["fresh"]), {"Slack": ["fresh"]})
+
+    def test_an_unfinished_pull_from_before_the_key_was_in_the_id_resumes(self):
+        """Issue #173: the id used to be the start time alone."""
+        now = 1_800_000_000 * 10**9
+        collector.write_json(collector.manifest_of(self.dir, ["Slack"]), {"categories": ["Slack"], "id": str(now)})
+        folder = self.dir / "checkpoints" / str(now)
+        folder.mkdir(parents=True)
+        collector.write_json(folder / "0.json", {"done": True, "rows": ["saved"]})
+        self.assertEqual(self.pull("Slack", now + 3600 * 10**9, ["fresh"]), {"Slack": ["saved"]})
 
     def test_an_old_pending_file_belongs_only_to_its_own_pull(self):
         old = self.dir / "pending.json"

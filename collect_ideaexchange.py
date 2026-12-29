@@ -590,7 +590,7 @@ def pull(page, directory: Path, requested, restart=False):
     if requested is None and not manifest.exists():
         manifest = manifest_of(directory, names)  # an old pending.json lists every category by name
     job = json.loads(manifest.read_text(encoding="utf-8")) if manifest.exists() and not restart else None
-    if job and time.time_ns() - int(job["id"]) > RESUME_HOURS * 3600 * 10**9:
+    if job and time.time_ns() - int(job["id"].partition("-")[0]) > RESUME_HOURS * 3600 * 10**9:
         print(f"The unfinished refresh is more than {RESUME_HOURS} hours old, so this one starts over.")
         job = None
     if job and sorted(job["categories"]) == sorted(names):
@@ -600,7 +600,8 @@ def pull(page, directory: Path, requested, restart=False):
             raise ValueError(f"An unfinished refresh covers {', '.join(job['categories'])}. "
                              "Resume those categories or pass --restart.")
     else:
-        job = {"categories": names, "id": str(time.time_ns())}
+        # The start time, then the pull's key: two pulls can start in one clock tick (#173). Older ids are only the time.
+        job = {"categories": names, "id": f"{time.time_ns()}-{run_key(requested)}"}
         write_json(manifest, job)
     folder = directory / "checkpoints" / job["id"]
     folder.mkdir(parents=True, exist_ok=True)
