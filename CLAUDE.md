@@ -78,8 +78,8 @@ Without `--intent` the output stays byte-identical to the golden files in `tests
 
 ## Working rules
 
-- Planned work lives in GitHub issues with the `enhancement` label. The backlog in `docs/project.md` is the long-range list; open an issue when an item is about to start.
-- Every change goes through a branch and a pull request. The PR body starts with `Closes #N`.
+- Planned work lives in GitHub issues with the `enhancement` label. The backlog in `docs/project.md` is the long-range list; use the shared outcome rule when an item is about to start.
+- Every change goes through a branch and a pull request. Use `Closes #N` for verified outcomes and reference broader work without closing it.
 - Don't add the `parked` label to an issue without asking Sean first: the label stops sessions from being started on it.
 - Collectors share `common.py` and `config.yaml`, so work on one collector at a time.
 - `docs/skill/` is the source of the skill and `~/.claude/skills/pain-point-finder/` is the installed copy. When any file in `docs/skill/` changes, install it again in the same PR's session so the two stay identical. The copy command is under "Installing the skill" in `docs/project.md`.
